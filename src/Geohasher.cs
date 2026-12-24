@@ -57,8 +57,9 @@ namespace Geohash
         /// <param name="latitude">Latitude in degrees.</param>
         /// <param name="longitude">Longitude in degrees.</param>
         /// <param name="precision">Length of the resulting hash (1–12). See <see cref="Precision"/>.</param>
-        /// <exception cref="ArgumentOutOfRangeException">Precision out of range.</exception>
-        /// <exception cref="ArgumentException">Coordinate is NaN.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// <paramref name="precision"/> is outside 1–12, or <paramref name="latitude"/> or <paramref name="longitude"/> is NaN or Infinity.
+        /// </exception>
         public string Encode(double latitude, double longitude, int precision = 6)
         {
             if (precision < 1 || precision > MaxPrecision)
@@ -177,9 +178,17 @@ namespace Geohash
             if (geohash.Length >= MaxPrecision)
                 throw new ArgumentException($"Cannot generate subhashes for precision {MaxPrecision}.", nameof(geohash));
 
+            int prefixLen = geohash.Length;
+            Span<char> buffer = stackalloc char[prefixLen + 1];
+            for (int i = 0; i < prefixLen; i++)
+                buffer[i] = char.ToLowerInvariant(geohash[i]);
+
             var result = new string[32];
             for (int i = 0; i < 32; i++)
-                result[i] = geohash + Base32[i];
+            {
+                buffer[prefixLen] = Base32[i];
+                result[i] = buffer.ToString();
+            }
             return result;
         }
 
@@ -189,13 +198,18 @@ namespace Geohash
             ValidateGeohash(geohash);
             if (geohash.Length <= 1)
                 throw new ArgumentException("Cannot get parent of a precision-1 geohash.", nameof(geohash));
-            return geohash.Substring(0, geohash.Length - 1);
+
+            int parentLen = geohash.Length - 1;
+            Span<char> buffer = stackalloc char[parentLen];
+            for (int i = 0; i < parentLen; i++)
+                buffer[i] = char.ToLowerInvariant(geohash[i]);
+            return buffer.ToString();
         }
 
         /// <summary>Returns true if the string is a syntactically valid geohash (length 1–12, valid base-32 chars).</summary>
-        public bool IsValid(string geohash)
+        public bool IsValid(string? geohash)
         {
-            if (string.IsNullOrEmpty(geohash) || geohash.Length > MaxPrecision) return false;
+            if (geohash is null || geohash.Length == 0 || geohash.Length > MaxPrecision) return false;
             for (int i = 0; i < geohash.Length; i++)
             {
                 char c = geohash[i];

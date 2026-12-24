@@ -20,16 +20,36 @@ namespace Geohash
 
         private static readonly Geohasher Hasher = new Geohasher();
 
-
-
+        /// <summary>
+        /// Generates geohashes covering a circle centered at (<paramref name="latitude"/>, <paramref name="longitude"/>)
+        /// with radius <paramref name="radiusMeters"/> at the specified precision.
+        /// </summary>
+        /// <param name="latitude">Center latitude in degrees (must be finite and in [-90, 90]).</param>
+        /// <param name="longitude">Center longitude in degrees (must be finite; normalized to [-180, 180)).</param>
+        /// <param name="radiusMeters">Circle radius in meters (must be finite and non-negative).</param>
+        /// <param name="geohashPrecision">Length of the resulting geohashes (1–12). See <see cref="Precision"/>.</param>
+        /// <param name="criteria">Whether cells must be fully contained in the circle or merely intersect it.</param>
+        /// <param name="maxCandidateCells">Safety limit on the number of bounding-grid cells examined (must be positive).</param>
+        /// <param name="cancellationToken">Token to cancel the operation.</param>
+        /// <returns>Set of geohash strings covering the circle.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// <paramref name="latitude"/>, <paramref name="longitude"/>, <paramref name="radiusMeters"/>,
+        /// <paramref name="geohashPrecision"/>, <paramref name="criteria"/>, or <paramref name="maxCandidateCells"/> is out of range.
+        /// </exception>
+        /// <exception cref="ArgumentException">
+        /// The bounding-grid candidate cell count exceeds <paramref name="maxCandidateCells"/>.
+        /// </exception>
+        /// <exception cref="OperationCanceledException">
+        /// <paramref name="cancellationToken"/> was canceled.
+        /// </exception>
         public HashSet<string> GetHashes(
-    double latitude,
-    double longitude,
-    double radiusMeters,
-    int geohashPrecision,
-    GeohashInclusionCriteria criteria = GeohashInclusionCriteria.Intersects,
-    long maxCandidateCells = 10_000_000,
-    CancellationToken cancellationToken = default)
+            double latitude,
+            double longitude,
+            double radiusMeters,
+            int geohashPrecision,
+            GeohashInclusionCriteria criteria = GeohashInclusionCriteria.Intersects,
+            long maxCandidateCells = 10_000_000,
+            CancellationToken cancellationToken = default)
         {
             ValidateLatitude(latitude);
             ValidateRadius(radiusMeters);
@@ -378,6 +398,13 @@ namespace Geohash
         public static (double widthMeters, double heightMeters) GetCellSizeMeters(
             int precision, double latitude = 0)
         {
+            if (precision < 1 || precision > Geohasher.MaxPrecision)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(precision), precision,
+                    $"Precision must be between 1 and {Geohasher.MaxPrecision}.");
+            }
+
             ValidateLatitude(latitude);
 
             int totalBits = 5 * precision;
@@ -521,13 +548,5 @@ namespace Geohash
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static double Clamp(double value, double min, double max) =>
             value < min ? min : (value > max ? max : value);
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static double NormalizeLongitude(double lng)
-        {
-            double result = (lng + 180.0) % 360.0;
-            if (result < 0) result += 360.0;
-            return result - 180.0;
-        }
     }
 }

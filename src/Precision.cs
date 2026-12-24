@@ -1,7 +1,8 @@
 ﻿namespace Geohash
 {
     /// <summary>
-    ///     Named precision values for passing to GeoHasher.Encode
+    ///     Named precision values for passing to <see cref="Geohasher.Encode"/>.
+    ///     Cell dimensions are equatorial approximations (width shrinks toward the poles by cos(latitude)).
     /// </summary>
     public static class Precision
     {
@@ -31,7 +32,7 @@
         public const int Size_km_5x5 = 5;
 
         /// <summary>
-        ///     Represents an area of approximate width 1km and height 1km
+        ///     Represents an area of approximate equatorial width 1.22km and height 0.61km (width shrinks toward the poles).
         /// </summary>
         public const int Size_km_1x1 = 6;
 
@@ -51,7 +52,7 @@
         public const int Size_m_5x5 = 9;
 
         /// <summary>
-        ///     Represents an area of approximate width 1m and height 1m
+        ///     Represents an area of approximate equatorial width 1.19m and height 0.60m (width shrinks toward the poles).
         /// </summary>
         public const int Size_m_1x1 = 10;
 

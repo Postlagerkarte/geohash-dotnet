@@ -56,7 +56,7 @@ namespace Geohash.Tests
             var polygon = new Polygon(new LinearRing(coords));
             int precision = 4; // Roughly 40km error, shape is 10deg (~1000km), good fit.
             // ACT
-            var result = _sut.GetHashes(polygon, precision, PolygonHasher.GeohashInclusionCriteria.Intersects);
+            var result = _sut.GetHashes(polygon, precision, GeohashInclusionCriteria.Intersects);
             // ASSERT
             VerifyResultsAreStrictlyValid(polygon, result, precision);
         }
@@ -80,7 +80,7 @@ namespace Geohash.Tests
             var polygon = new Polygon(new LinearRing(coords));
             int precision = 4;
             // ACT
-            var result = _sut.GetHashes(polygon, precision, PolygonHasher.GeohashInclusionCriteria.Contains);
+            var result = _sut.GetHashes(polygon, precision, GeohashInclusionCriteria.Contains);
             // ASSERT
             VerifyResultsAreStrictlyValidForContains(polygon, result, precision);
         }
@@ -99,7 +99,7 @@ namespace Geohash.Tests
             var polygon = new Polygon(shell, new[] { hole });
             int precision = 5;
             // ACT
-            var result = _sut.GetHashes(polygon, precision, PolygonHasher.GeohashInclusionCriteria.Intersects);
+            var result = _sut.GetHashes(polygon, precision, GeohashInclusionCriteria.Intersects);
             // ASSERT
             // We explicitly check a point known to be in the hole
             var centerOfHoleHash = _geohasher.Encode(5, 5, precision);
@@ -121,7 +121,7 @@ namespace Geohash.Tests
             var polygon = new Polygon(shell, new[] { hole });
             int precision = 5;
             // ACT
-            var result = _sut.GetHashes(polygon, precision, PolygonHasher.GeohashInclusionCriteria.Contains);
+            var result = _sut.GetHashes(polygon, precision, GeohashInclusionCriteria.Contains);
             // ASSERT
             var centerOfHoleHash = _geohasher.Encode(5, 5, precision);
             Assert.DoesNotContain(centerOfHoleHash, result);
@@ -149,7 +149,7 @@ namespace Geohash.Tests
                 new Coordinate(-74.05, 40.65)
             }));
             // ACT
-            var actualHashes = _sut.GetHashes(polygon, precision, PolygonHasher.GeohashInclusionCriteria.Intersects);
+            var actualHashes = _sut.GetHashes(polygon, precision, GeohashInclusionCriteria.Intersects);
             // ASSERT - Use Independent Grid Scan
             // This generates a grid of center points based on lat/lon math, ignoring geohash library logic
             var expectedHashes = CalculateExpectedHashesByGridScan(polygon, precision);
@@ -184,7 +184,7 @@ namespace Geohash.Tests
             // Create a polygon smaller than a geohash
             var smallPoly = CreateRectangle(centerLat, centerLon, width * 0.5, height * 0.5);
             // ACT
-            var result = _sut.GetHashes(smallPoly, precision, PolygonHasher.GeohashInclusionCriteria.Contains);
+            var result = _sut.GetHashes(smallPoly, precision, GeohashInclusionCriteria.Contains);
             // ASSERT
             // The polygon is smaller than the geohash cell, so it cannot CONTAIN a geohash cell.
             Assert.Empty(result);
@@ -203,7 +203,7 @@ namespace Geohash.Tests
             double height = (bbox.MaxLat - bbox.MinLat) * 0.8;
             var poly = CreateRectangle(centerLat, centerLon, width, height);
             // ACT
-            var result = _sut.GetHashes(poly, precision, PolygonHasher.GeohashInclusionCriteria.Intersects);
+            var result = _sut.GetHashes(poly, precision, GeohashInclusionCriteria.Intersects);
             // ASSERT
             var expected = CalculateExpectedHashesByGridScan(poly, precision);
             var missing = expected.Except(result).ToList();
@@ -228,7 +228,7 @@ namespace Geohash.Tests
             double height = (bbox.MaxLat - bbox.MinLat) * 0.4;
             var poly = CreateRectangle(centerLat, centerLon, width, height);
             // ACT
-            var result = _sut.GetHashes(poly, precision, PolygonHasher.GeohashInclusionCriteria.Contains);
+            var result = _sut.GetHashes(poly, precision, GeohashInclusionCriteria.Contains);
             // ASSERT
             Assert.Empty(result); // Small size should not fully contain any cell near pole
                                   // Note: If implementation mishandles pole bounding, this may incorrectly return hashes
@@ -248,7 +248,7 @@ namespace Geohash.Tests
     }));
             var precision = 6; // Fine-grained for boundary
                                // ACT
-            var result = _sut.GetHashes(poly, precision, PolygonHasher.GeohashInclusionCriteria.Intersects);
+            var result = _sut.GetHashes(poly, precision, GeohashInclusionCriteria.Intersects);
             // ASSERT
             var expected = CalculateExpectedHashesByGridScan(poly, precision);
             var missing = expected.Except(result).ToList();
@@ -277,7 +277,7 @@ namespace Geohash.Tests
     }));
             var precision = 3; // Low to avoid timeout; full scan ~32^3 = 32k, manageable
                                // ACT
-            var result = _sut.GetHashes(poly, precision, PolygonHasher.GeohashInclusionCriteria.Intersects);
+            var result = _sut.GetHashes(poly, precision, GeohashInclusionCriteria.Intersects);
             // ASSERT
             // If handling wrap (ideal), few hashes; but planar will return many (almost global band)
             // Expect <10 for correct wrap; fail if >100 indicating bug
@@ -301,7 +301,7 @@ namespace Geohash.Tests
             var polygon = new Polygon(shell, new[] { hole1, hole2 });
             int precision = 2; // Low for large area to keep test fast
                                // ACT
-            var result = _sut.GetHashes(polygon, precision, PolygonHasher.GeohashInclusionCriteria.Intersects);
+            var result = _sut.GetHashes(polygon, precision, GeohashInclusionCriteria.Intersects);
             // ASSERT
             // Explicitly check holes are excluded
             var hole1CenterHash = _geohasher.Encode(-77.5, 32.5, precision);
@@ -328,7 +328,7 @@ namespace Geohash.Tests
             double actualCenterLon = (bbox.MinLng + bbox.MaxLng) / 2;
             var smallPoly = CreateRectangle(actualCenterLat, actualCenterLon, polyWidth, polyHeight);
             // ACT
-            var result = _sut.GetHashes(smallPoly, precision, PolygonHasher.GeohashInclusionCriteria.Intersects);
+            var result = _sut.GetHashes(smallPoly, precision, GeohashInclusionCriteria.Intersects);
             // ASSERT
             Assert.Contains(centerHash, result);
             Assert.Single(result); // Centered and small, intersects only one
@@ -339,7 +339,7 @@ namespace Geohash.Tests
         public void Intersects_EmptyPolygon_ReturnsEmpty()
         {
             var empty = Polygon.Empty;
-            var result = _sut.GetHashes(empty, 5, PolygonHasher.GeohashInclusionCriteria.Intersects);
+            var result = _sut.GetHashes(empty, 5, GeohashInclusionCriteria.Intersects);
             Assert.Empty(result);
         }
 
@@ -348,7 +348,7 @@ namespace Geohash.Tests
         {
             // Polygon far from any geohash grid
             var polygon = CreateRectangle(0, 0, 0.00001, 0.00001);
-            var result = _sut.GetHashes(polygon, 9, PolygonHasher.GeohashInclusionCriteria.Intersects);
+            var result = _sut.GetHashes(polygon, 9, GeohashInclusionCriteria.Intersects);
             // Should return at least the cell containing the polygon
             Assert.NotEmpty(result);
         }
@@ -361,7 +361,7 @@ namespace Geohash.Tests
             var polygon = CreateRectangle(0, 0, 10, 10);
             int precision = 4;
             // ACT
-            var result = _sut.GetHashes(polygon, precision, PolygonHasher.GeohashInclusionCriteria.Intersects);
+            var result = _sut.GetHashes(polygon, precision, GeohashInclusionCriteria.Intersects);
             // ASSERT
             var expected = CalculateExpectedHashesByGridScan(polygon, precision);
             Assert.Equal(expected.Count, result.Count); // Basic count check
@@ -375,7 +375,7 @@ namespace Geohash.Tests
             var polygon = CreateRectangle(0, 0, 10, 10);
             int precision = 4;
             // ACT
-            var result = _sut.GetHashes(polygon, precision, PolygonHasher.GeohashInclusionCriteria.Contains);
+            var result = _sut.GetHashes(polygon, precision, GeohashInclusionCriteria.Contains);
             // ASSERT
             VerifyResultsAreStrictlyValidForContains(polygon, result, precision);
         }
@@ -391,13 +391,13 @@ namespace Geohash.Tests
                 new Coordinate(0, 0), new Coordinate(1, 0), new Coordinate(1, 1), new Coordinate(0, 1), new Coordinate(0, 0)
             }));
             // ACT & ASSERT
-            Assert.Throws<ArgumentOutOfRangeException>(() => _sut.GetHashes(polygon, precision, PolygonHasher.GeohashInclusionCriteria.Intersects));
+            Assert.Throws<ArgumentOutOfRangeException>(() => _sut.GetHashes(polygon, precision, GeohashInclusionCriteria.Intersects));
         }
 
         [Fact]
         public void NullPolygon_ThrowsArgumentNullException()
         {
-            Assert.Throws<ArgumentNullException>(() => _sut.GetHashes(null!, 5, PolygonHasher.GeohashInclusionCriteria.Intersects));
+            Assert.Throws<ArgumentNullException>(() => _sut.GetHashes(null!, 5, GeohashInclusionCriteria.Intersects));
         }
 
         // ---------------------------------------------------------

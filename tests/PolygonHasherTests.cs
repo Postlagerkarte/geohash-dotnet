@@ -37,7 +37,7 @@ namespace Geohash.Tests
             var closedPolygon = new Polygon(new LinearRing(closedCoordinates));
 
             // When we get geohashes for the polygon
-            var hashed = _polygonHasher.GetHashes(closedPolygon, 5, PolygonHasher.GeohashInclusionCriteria.Contains)
+            var hashed = _polygonHasher.GetHashes(closedPolygon, 5, GeohashInclusionCriteria.Contains)
                                        .OrderBy(x => x)
                                        .ToList();  // Sorting the resultant list
 
@@ -67,7 +67,7 @@ namespace Geohash.Tests
             var closedPolygon = new Polygon(new LinearRing(closedCoordinates));
 
             // When we get geohashes for the polygon
-            var hashed = _polygonHasher.GetHashes(closedPolygon, 5, PolygonHasher.GeohashInclusionCriteria.Intersects)
+            var hashed = _polygonHasher.GetHashes(closedPolygon, 5, GeohashInclusionCriteria.Intersects)
                                        .OrderBy(x => x)
                                        .ToList();  // Sorting the resultant list
 
@@ -109,7 +109,7 @@ namespace Geohash.Tests
             var closedPolygon = new Polygon(new LinearRing(closedCoordinates));
 
             // Act
-            await Task.Run(() => polygonHasher.GetHashes(closedPolygon, geohashPrecision, PolygonHasher.GeohashInclusionCriteria.Intersects, progressReporter));
+            await Task.Run(() => polygonHasher.GetHashes(closedPolygon, geohashPrecision, GeohashInclusionCriteria.Intersects, progressReporter));
 
             // Assert
             Assert.NotEmpty(progressList); // Ensure that progress was reported
@@ -153,7 +153,7 @@ namespace Geohash.Tests
             var resultGeohashes = _polygonHasher.GetHashes(
                 polygon,
                 precision,
-                PolygonHasher.GeohashInclusionCriteria.Contains,
+                GeohashInclusionCriteria.Contains,
                 progressReporter
             );
 
@@ -203,7 +203,7 @@ namespace Geohash.Tests
             var closedPolygon = new Polygon(new LinearRing(closedCoordinates));
 
             // When we get geohashes for the polygon
-            var hashed = _polygonHasher.GetHashes(closedPolygon, 7, PolygonHasher.GeohashInclusionCriteria.Contains)
+            var hashed = _polygonHasher.GetHashes(closedPolygon, 7, GeohashInclusionCriteria.Contains)
                                        .OrderBy(x => x)
                                        .ToList();  // Sorting the resultant list
 
@@ -262,7 +262,7 @@ namespace Geohash.Tests
             };
 
             // Act
-            var result = _polygonHasher.GetHashes(polygon, 4, PolygonHasher.GeohashInclusionCriteria.Intersects);
+            var result = _polygonHasher.GetHashes(polygon, 4, GeohashInclusionCriteria.Intersects);
 
             // Assert
             Assert.Equal(expectedGeohashes, result);
@@ -285,7 +285,7 @@ namespace Geohash.Tests
 
             Polygon polygon = new Polygon(new LinearRing(coordinates));
 
-            var hashed = _polygonHasher.GetHashes(polygon, 6, PolygonHasher.GeohashInclusionCriteria.Intersects);
+            var hashed = _polygonHasher.GetHashes(polygon, 6, GeohashInclusionCriteria.Intersects);
 
             Assert.Equal(3127, hashed.Count);
            
@@ -304,7 +304,7 @@ namespace Geohash.Tests
 
             Polygon polygon = new Polygon(new LinearRing(coordinates));
 
-            var hashed = _polygonHasher.GetHashes(polygon, 7, PolygonHasher.GeohashInclusionCriteria.Contains);
+            var hashed = _polygonHasher.GetHashes(polygon, 7, GeohashInclusionCriteria.Contains);
 
             var expected = new List<string>()
             {
@@ -346,7 +346,7 @@ namespace Geohash.Tests
             var expected = new[] { "s", "t", "w", "y", "z", "u", "x", "v" };
 
             // Act
-            var hashed = hasher.GetHashes(polygon, precision, PolygonHasher.GeohashInclusionCriteria.Contains);
+            var hashed = hasher.GetHashes(polygon, precision, GeohashInclusionCriteria.Contains);
 
             // Assert
             var sortedHashed = hashed.OrderBy(x => x).ToList();
@@ -378,7 +378,7 @@ namespace Geohash.Tests
             int precision = 2;
 
             // Act
-            var hashed = _polygonHasher.GetHashes(polygon, precision, PolygonHasher.GeohashInclusionCriteria.Intersects);
+            var hashed = _polygonHasher.GetHashes(polygon, precision, GeohashInclusionCriteria.Intersects);
 
             // Sort both collections
             var sortedHashed = hashed.OrderBy(x => x).ToList();

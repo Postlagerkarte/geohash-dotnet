@@ -16,16 +16,6 @@ namespace Geohash
     {
         private static readonly Geohasher Hasher = new Geohasher();
 
-        /// <summary>Criteria deciding whether a geohash cell belongs to the result.</summary>
-        public enum GeohashInclusionCriteria
-        {
-            /// <summary>Geohash cell must be entirely within the polygon.</summary>
-            Contains,
-
-            /// <summary>Geohash cell may partially overlap the polygon boundary.</summary>
-            Intersects
-        }
-
         private readonly struct PolygonGridInfo
         {
             public Polygon Polygon { get; init; }
@@ -39,7 +29,7 @@ namespace Geohash
         /// Generates geohashes covering the specified polygon.
         /// </summary>
         /// <param name="polygon">Must be valid; antimeridian-crossing polygons are automatically split.</param>
-        /// <param name="geohashPrecision">1–12; each level multiplies the cell count by 32.</param>
+        /// <param name="geohashPrecision">1â€“12; each level multiplies the cell count by 32.</param>
         /// <param name="geohashInclusionCriteria">Whether cells must be fully contained or just intersecting.</param>
         /// <param name="progress">Reports 0.0 to 1.0; updates throttled to 1% increments.</param>
         /// <param name="cancellationToken">Token to cancel the operation.</param>
@@ -48,7 +38,7 @@ namespace Geohash
             Polygon polygon,
             int geohashPrecision,
             GeohashInclusionCriteria geohashInclusionCriteria = GeohashInclusionCriteria.Contains,
-            IProgress<double> progress = null,
+            IProgress<double>? progress = null,
             CancellationToken cancellationToken = default)
         {
             if (polygon == null) throw new ArgumentNullException(nameof(polygon));
@@ -138,6 +128,7 @@ namespace Geohash
             long completedSteps = 0;
             int lastReportedPercent = -1;
             var sync = new object();
+            var progressSync = new object();
             var parallelOptions = new ParallelOptions { CancellationToken = cancellationToken };
             bool checkContains = geohashInclusionCriteria == GeohashInclusionCriteria.Contains;
 
@@ -185,7 +176,7 @@ namespace Geohash
                             }
                         }
 
-                        ReportProgress(progress, ref completedSteps, ref lastReportedPercent, totalSteps);
+                        ReportProgress(progress, progressSync, ref completedSteps, ref lastReportedPercent, totalSteps);
                         return local;
                     },
                     local =>
@@ -195,23 +186,37 @@ namespace Geohash
                     });
             }
 
-            progress?.Report(1.0);
+            if (progress != null && lastReportedPercent < 100)
+            {
+                lastReportedPercent = 100;
+                progress.Report(1.0);
+            }
+
             return results;
         }
 
-        private static void ReportProgress(IProgress<double> progress,
-            ref long completedSteps, ref int lastReportedPercent, long totalSteps)
+        private static void ReportProgress(
+            IProgress<double>? progress,
+            object progressSync,
+            ref long completedSteps,
+            ref int lastReportedPercent,
+            long totalSteps)
         {
             if (progress == null) return;
 
             long completed = Interlocked.Increment(ref completedSteps);
             int percent = (int)(completed * 100 / totalSteps);
-            int lastPercent = Volatile.Read(ref lastReportedPercent);
 
-            if (percent > lastPercent &&
-                Interlocked.CompareExchange(ref lastReportedPercent, percent, lastPercent) == lastPercent)
+            if (percent <= Volatile.Read(ref lastReportedPercent))
+                return;
+
+            lock (progressSync)
             {
-                progress.Report(percent / 100.0);
+                if (percent > lastReportedPercent)
+                {
+                    Volatile.Write(ref lastReportedPercent, percent);
+                    progress.Report(percent / 100.0);
+                }
             }
         }
 
@@ -297,16 +302,23 @@ namespace Geohash
                     var rightHalf = CreateHalfPlane(factory, splitLon, 1000);
 
                     foreach (var poly in ExtractPolygons(SafeIntersection(unwrappedPoly, leftHalf)))
-                        results.Add(NormalizePolygon(poly, factory));
+                    {
+                        if (NormalizePolygon(poly, factory) is { } normalized)
+                            results.Add(normalized);
+                    }
                     foreach (var poly in ExtractPolygons(SafeIntersection(unwrappedPoly, rightHalf)))
-                        results.Add(NormalizePolygon(poly, factory));
+                    {
+                        if (NormalizePolygon(poly, factory) is { } normalized)
+                            results.Add(normalized);
+                    }
                 }
                 else
                 {
-                    results.Add(NormalizePolygon(unwrappedPoly, factory));
+                    if (NormalizePolygon(unwrappedPoly, factory) is { } normalized)
+                        results.Add(normalized);
                 }
 
-                return results.Where(p => p != null && !p.IsEmpty && p.IsValid).ToList();
+                return results.Where(p => !p.IsEmpty && p.IsValid).ToList();
             }
             catch
             {
@@ -360,7 +372,7 @@ namespace Geohash
                 : holeCoords.Select(c => new Coordinate(c.X + shift, c.Y)).ToArray();
         }
 
-        private static Geometry SafeIntersection(Geometry a, Geometry b)
+        private static Geometry? SafeIntersection(Geometry? a, Geometry? b)
         {
             try
             {
@@ -375,7 +387,7 @@ namespace Geohash
             }
         }
 
-        private static Polygon NormalizePolygon(Polygon poly, GeometryFactory factory)
+        private static Polygon? NormalizePolygon(Polygon? poly, GeometryFactory factory)
         {
             if (poly == null || poly.IsEmpty) return null;
 
@@ -434,7 +446,7 @@ namespace Geohash
             }
         }
 
-        private static IEnumerable<Polygon> ExtractPolygons(Geometry geometry)
+        private static IEnumerable<Polygon> ExtractPolygons(Geometry? geometry)
         {
             if (geometry == null || geometry.IsEmpty)
                 yield break;

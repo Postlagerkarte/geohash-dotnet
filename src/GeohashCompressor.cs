@@ -18,7 +18,7 @@ namespace Geohash
         ///    cascading until no merge is possible or <paramref name="minLevel"/> is reached.
         /// </summary>
         /// <returns>The compressed set, sorted ordinally.</returns>
-        public List<string> Compress(IEnumerable<string> geohashes, int minLevel = 1, int maxLevel = 12)
+        public List<string> Compress(IEnumerable<string?> geohashes, int minLevel = 1, int maxLevel = 12)
         {
             if (geohashes == null) throw new ArgumentNullException(nameof(geohashes));
             if (minLevel < 1 || minLevel > Geohasher.MaxPrecision)
@@ -26,18 +26,18 @@ namespace Geohash
             if (maxLevel < minLevel || maxLevel > Geohasher.MaxPrecision)
                 throw new ArgumentOutOfRangeException(nameof(maxLevel));
 
-            // 1. Normalize: truncate + dedupe + validate.
+            // 1. Normalize: validate + truncate + dedupe.
             var inputSet = new HashSet<string>(StringComparer.Ordinal);
             foreach (var hash in geohashes)
             {
-                if (string.IsNullOrEmpty(hash))
+                if (hash is null || hash.Length == 0)
                     continue;
+
+                Geohasher.ValidateGeohash(hash);
 
                 string h = hash.Length > maxLevel
                     ? hash.Substring(0, maxLevel)
                     : hash;
-
-                Geohasher.ValidateGeohash(h);
 
                 // Canonicalize before deduplication, prefix pruning, or child counting.
                 inputSet.Add(h.ToLowerInvariant());
@@ -52,8 +52,8 @@ namespace Geohash
             sorted.Sort(StringComparer.Ordinal);
 
             int maxDepth = 0;
-            var byLength = new List<string>[maxLevel + 1];
-            string lastKept = null;
+            var byLength = new List<string>?[maxLevel + 1];
+            string? lastKept = null;
 
             foreach (var h in sorted)
             {
@@ -84,7 +84,7 @@ namespace Geohash
                     childCounts[parent] = count + 1;
                 }
 
-                HashSet<string> fullParents = null;
+                HashSet<string>? fullParents = null;
                 foreach (var kvp in childCounts)
                 {
                     // Inputs are deduplicated & validated, so 32 children == complete cell.

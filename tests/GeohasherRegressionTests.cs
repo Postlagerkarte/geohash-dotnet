@@ -5,7 +5,6 @@ using NetTopologySuite.Geometries;
 using Xunit;
 
 using Inclusion = Geohash.GeohashInclusionCriteria;
-using PolygonInclusion = Geohash.PolygonHasher.GeohashInclusionCriteria;
 
 namespace Geohash.Tests
 {
@@ -315,7 +314,7 @@ namespace Geohash.Tests
                 hasher.GetHashes(
                     polygon,
                     geohashPrecision: 2,
-                    geohashInclusionCriteria: PolygonInclusion.Intersects);
+                    geohashInclusionCriteria: GeohashInclusionCriteria.Intersects);
             });
         }
     }

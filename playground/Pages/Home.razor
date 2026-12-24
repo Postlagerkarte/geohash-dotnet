@@ -181,10 +181,10 @@
                 <div class="ctl-section">
                     <div class="ctl-label"><span>Inclusion criteria</span></div>
                     <div class="seg">
-                        <button class="@(_polyCriteria == PolygonHasher.GeohashInclusionCriteria.Intersects ? "active" : null)"
-                                @onclick="() => SetPolyCriteria(PolygonHasher.GeohashInclusionCriteria.Intersects)">Intersects</button>
-                        <button class="@(_polyCriteria == PolygonHasher.GeohashInclusionCriteria.Contains ? "active" : null)"
-                                @onclick="() => SetPolyCriteria(PolygonHasher.GeohashInclusionCriteria.Contains)">Contains</button>
+                        <button class="@(_polyCriteria == GeohashInclusionCriteria.Intersects ? "active" : null)"
+                                @onclick="() => SetPolyCriteria(GeohashInclusionCriteria.Intersects)">Intersects</button>
+                        <button class="@(_polyCriteria == GeohashInclusionCriteria.Contains ? "active" : null)"
+                                @onclick="() => SetPolyCriteria(GeohashInclusionCriteria.Contains)">Contains</button>
                     </div>
                 </div>
 
@@ -345,7 +345,7 @@
     private bool _polyAutoPrecision = true;
     private int _polyManualPrecision = 6;
     private int _polyEffectivePrecision = 6;
-    private PolygonHasher.GeohashInclusionCriteria _polyCriteria = PolygonHasher.GeohashInclusionCriteria.Intersects;
+    private GeohashInclusionCriteria _polyCriteria = GeohashInclusionCriteria.Intersects;
     private bool _compress;
     private List<(double Lat, double Lng)>? _polyPoints;
 
@@ -889,7 +889,7 @@
     }
 
     private async Task TogglePolyAuto() { _polyAutoPrecision = !_polyAutoPrecision; await ComputePolygonAsync(fit: false); }
-    private async Task SetPolyCriteria(PolygonHasher.GeohashInclusionCriteria c) { _polyCriteria = c; await ComputePolygonAsync(fit: false); }
+    private async Task SetPolyCriteria(GeohashInclusionCriteria c) { _polyCriteria = c; await ComputePolygonAsync(fit: false); }
     private async Task ToggleCompress() { _compress = !_compress; await ComputePolygonAsync(fit: false); }
 
     private async Task OnPolyPrecisionInput(ChangeEventArgs e)
@@ -1279,7 +1279,7 @@
         sb.AppendLine("});");
         sb.AppendLine();
         sb.AppendLine($"var cells = polygonHasher.GetHashes(zone, {_polyEffectivePrecision},");
-        sb.AppendLine($"    PolygonHasher.GeohashInclusionCriteria.{_polyCriteria});");
+        sb.AppendLine($"    GeohashInclusionCriteria.{_polyCriteria});");
 
         if (_cellCount > 0)
             sb.AppendLine($"// → {PlaygroundGeo.Num(_cellCount)} cells · {PlaygroundGeo.Duration(_elapsedMs)} (in-browser wasm)");

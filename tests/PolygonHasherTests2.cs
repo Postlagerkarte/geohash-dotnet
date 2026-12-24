@@ -105,7 +105,7 @@ namespace Geohash.Tests
             var world = CreateWorldPolygon();
             int precision = 1;
 
-            var result = _sut.GetHashes(world, precision, PolygonHasher.GeohashInclusionCriteria.Contains);
+            var result = _sut.GetHashes(world, precision, GeohashInclusionCriteria.Contains);
 
             int expectedCount = 32; // 4 lat rows × 8 lon columns
             Assert.Equal(expectedCount, result.Count);
@@ -131,9 +131,9 @@ namespace Geohash.Tests
             var smallPoly = _factory.CreatePolygon(coords);
 
             var containsResult = _sut.GetHashes(smallPoly, precision,
-                PolygonHasher.GeohashInclusionCriteria.Contains);
+                GeohashInclusionCriteria.Contains);
             var intersectsResult = _sut.GetHashes(smallPoly, precision,
-                PolygonHasher.GeohashInclusionCriteria.Intersects);
+                GeohashInclusionCriteria.Intersects);
 
             // Small polygon inside a cell: Contains returns nothing, Intersects returns the cell
             Assert.Empty(containsResult);
@@ -149,7 +149,7 @@ namespace Geohash.Tests
             var poly = CreateBoundingBoxPolygon(bbox, _factory);
             int precision = targetGeohash.Length;
 
-            var result = _sut.GetHashes(poly, precision, PolygonHasher.GeohashInclusionCriteria.Contains);
+            var result = _sut.GetHashes(poly, precision, GeohashInclusionCriteria.Contains);
 
             Assert.Single(result);
             Assert.Contains(targetGeohash, result);
@@ -170,7 +170,7 @@ namespace Geohash.Tests
             var poly = _factory.CreatePolygon(coords);
             int precision = 1;
 
-            var result = _sut.GetHashes(poly, precision, PolygonHasher.GeohashInclusionCriteria.Intersects);
+            var result = _sut.GetHashes(poly, precision, GeohashInclusionCriteria.Intersects);
 
             Assert.NotEmpty(result);
 
@@ -201,7 +201,7 @@ namespace Geohash.Tests
             int precision = 3;
             var centerHash = _geohasher.Encode(48.5, 2.5, precision);
 
-            var result = _sut.GetHashes(poly, precision, PolygonHasher.GeohashInclusionCriteria.Intersects);
+            var result = _sut.GetHashes(poly, precision, GeohashInclusionCriteria.Intersects);
 
             Assert.Contains(centerHash, result);
         }
