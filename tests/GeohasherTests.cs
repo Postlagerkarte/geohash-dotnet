@@ -60,52 +60,44 @@ namespace Geohash.Tests
             Assert.Throws<ArgumentException>(() => _geohasher.GetParent("s"));
         }
 
-        [Fact]
-        public void NorthThenSouth_ShouldReturnToSameCell()
+        [Theory]
+        [InlineData(0.0, 0.0, 3)]
+        [InlineData(45.0, 45.0, 5)]
+        [InlineData(-33.8688, 151.2093, 6)]
+        public void NorthThenSouth_ShouldReturnToSameCell(double lat, double lon, int precision)
         {
-            // Use a cell near (but not at) the pole where north goes over the pole
-            string original = _geohasher.Encode(89.5, 45, 3);
+            string original = _geohasher.Encode(lat, lon, precision);
             string north = _geohasher.GetNeighbor(original, Direction.North);
             string backSouth = _geohasher.GetNeighbor(north, Direction.South);
 
-            // Going north then south should bring us back to the original cell (or very close)
-            // Due to the bounce bug, we end up in a completely different location
-            var (origLat, origLon) = _geohasher.Decode(original);
-            var (backLat, backLon) = _geohasher.Decode(backSouth);
-
-            // The latitudes should be within a few degrees of each other
-            Assert.True(Math.Abs(origLat - backLat) < 10,
-                $"Expected to return near original latitude {origLat}, but got {backLat}");
+            Assert.NotEqual(original, north);
+            Assert.Equal(original, backSouth);
         }
 
         [Fact]
-        public void South_NearSouthPole_ShouldBounceBackToSouthernHemisphere()
+        public void South_NearSouthPole_ShouldClampToSamePolarRow()
         {
             string nearPole = _geohasher.Encode(-89.9, 0, 4);
+            var bbox = _geohasher.GetBoundingBox(nearPole);
+            Assert.Equal(-90.0, bbox.MinLat);
+
             string southNeighbor = _geohasher.GetNeighbor(nearPole, Direction.South);
 
-            var (lat, lon) = _geohasher.Decode(southNeighbor);
-
-            // After bouncing off the pole, latitude should still be negative (southern hemisphere)
-            // The bug makes it positive
-            Assert.True(lat < 0, $"South neighbor of near-pole hash should be in southern hemisphere, but got lat={lat}");
+            // Latitude is clamped at -90, so stepping South from the bottom-most polar row returns the same cell
+            Assert.Equal(nearPole, southNeighbor);
         }
 
         [Fact]
-        public void North_NearNorthPole_ShouldBounceBackToNorthernHemisphere()
+        public void North_NearNorthPole_ShouldClampToSamePolarRow()
         {
-            // Create a geohash very close to the north pole
-            // "zzzzzz" is at approximately (84.7, 179.6)
-            // Its north neighbor should still be in the northern hemisphere
-
             string nearPole = _geohasher.Encode(89.9, 0, 4);
+            var bbox = _geohasher.GetBoundingBox(nearPole);
+            Assert.Equal(90.0, bbox.MaxLat);
+
             string northNeighbor = _geohasher.GetNeighbor(nearPole, Direction.North);
 
-            var (lat, lon) = _geohasher.Decode(northNeighbor);
-
-            // After bouncing off the pole, latitude should still be positive (northern hemisphere)
-            // The bug makes it negative
-            Assert.True(lat > 0, $"North neighbor of near-pole hash should be in northern hemisphere, but got lat={lat}");
+            // Latitude is clamped at +90, so stepping North from the top-most polar row returns the same cell
+            Assert.Equal(nearPole, northNeighbor);
         }
 
         [Theory]
@@ -124,9 +116,9 @@ namespace Geohash.Tests
         }
 
         [Theory]
-        [InlineData("ezs434y", 42.59880066, -5.57212830)] // León, Spain
+        [InlineData("ezs434y", 42.59880066, -5.57212830)] // LeÃ³n, Spain
         [InlineData("9q8yyk8", 37.77442932, -122.41996765)] // San Francisco, USA
-        [InlineData("u4png7x", 57.45643616, 9.99687195)] // Hjørring, Denmark
+        [InlineData("u4png7x", 57.45643616, 9.99687195)] // HjÃ¸rring, Denmark
         public void Decode_Should_Return_CorrectCoordinates(string geohash, double expectedLat, double expectedLon)
         {
             (double lat, double lon) = _geohasher.Decode(geohash);
@@ -199,9 +191,19 @@ namespace Geohash.Tests
         }
 
         [Fact]
+        public void GetSubhashes_Should_Throw_ArgumentException_When_Length_Is_MaxPrecision()
+        {
+            // Valid 12-character geohash so ValidateGeohash succeeds and the MaxPrecision guard is hit
+            var ex = Assert.Throws<ArgumentException>(() => _geohasher.GetSubhashes("s00000000000"));
+            Assert.Contains("Cannot generate subhashes", ex.Message);
+        }
+
+        [Fact]
         public void GetSubhashes_Should_Throw_ArgumentException_When_Length_Exceeds_12()
         {
-            Assert.Throws<ArgumentException>(() => _geohasher.GetSubhashes("abcdefghijklm"));
+            // Valid base-32 characters of length 13 so the length check (not invalid chars) triggers
+            var ex = Assert.Throws<ArgumentException>(() => _geohasher.GetSubhashes("s000000000000"));
+            Assert.Contains("exceed 12", ex.Message);
         }
 
         [Fact]

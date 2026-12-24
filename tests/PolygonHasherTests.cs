@@ -237,9 +237,10 @@ namespace Geohash.Tests
                                         new Coordinate(45, 44),
                                         new Coordinate(44, 44)
                                     }));
-            HashSet<string> smallRectangleGeohashes = hasher.GetHashes(smallRectangle, 3);
+            HashSet<string> smallRectangleGeohashes = hasher.GetHashes(smallRectangle, 5);
 
             // Then all geohashes of the smaller rectangle should be present in the geohashes of the large rectangle
+            Assert.NotEmpty(smallRectangleGeohashes);
             Assert.All(smallRectangleGeohashes, gh => Assert.Contains(gh, originalGeohashes));
         }
 

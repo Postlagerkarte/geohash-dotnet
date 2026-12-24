@@ -290,24 +290,28 @@ namespace Geohash.Tests
         {
             // ARRANGE: Large polygon spanning significant area with multiple holes
             var shell = new LinearRing(new[] {
-        new Coordinate(-80, 30), new Coordinate(-70, 30), new Coordinate(-70, 40), new Coordinate(-80, 40), new Coordinate(-80, 30)
+                new Coordinate(-80, 30), new Coordinate(-70, 30), new Coordinate(-70, 40), new Coordinate(-80, 40), new Coordinate(-80, 30)
             });
-                    var hole1 = new LinearRing(new[] {
+            var hole1 = new LinearRing(new[] {
                 new Coordinate(-78, 32), new Coordinate(-77, 32), new Coordinate(-77, 33), new Coordinate(-78, 33), new Coordinate(-78, 32)
             });
-                    var hole2 = new LinearRing(new[] {
+            var hole2 = new LinearRing(new[] {
                 new Coordinate(-75, 35), new Coordinate(-74, 35), new Coordinate(-74, 36), new Coordinate(-75, 36), new Coordinate(-75, 35)
             });
             var polygon = new Polygon(shell, new[] { hole1, hole2 });
-            int precision = 2; // Low for large area to keep test fast
-                               // ACT
+            int precision = 5; // Cell size (~0.044 deg) is much smaller than the 1x1 deg holes
+            // ACT
             var result = _sut.GetHashes(polygon, precision, GeohashInclusionCriteria.Intersects);
             // ASSERT
-            // Explicitly check holes are excluded
-            var hole1CenterHash = _geohasher.Encode(-77.5, 32.5, precision);
-            var hole2CenterHash = _geohasher.Encode(-74.5, 35.5, precision);
+            Assert.NotEmpty(result);
+            // Explicitly check hole centers (lat, lon) lie strictly inside holes and are excluded
+            var hole1CenterHash = _geohasher.Encode(32.5, -77.5, precision);
+            var hole2CenterHash = _geohasher.Encode(35.5, -74.5, precision);
             Assert.DoesNotContain(hole1CenterHash, result);
             Assert.DoesNotContain(hole2CenterHash, result);
+            // Verify a shell interior point outside both holes is included
+            var shellInteriorHash = _geohasher.Encode(31.0, -79.0, precision);
+            Assert.Contains(shellInteriorHash, result);
             VerifyResultsAreStrictlyValid(polygon, result, precision);
         }
 
@@ -343,14 +347,25 @@ namespace Geohash.Tests
             Assert.Empty(result);
         }
 
-        [Fact]
-        public void Intersects_PolygonOutsideValidRange_HandlesGracefully()
+        [Theory]
+        [InlineData(0.0, 91.0, 1.0, 92.0)]
+        [InlineData(0.0, -92.0, 1.0, -91.0)]
+        [InlineData(181.0, 0.0, 182.0, 1.0)]
+        [InlineData(-182.0, 0.0, -181.0, 1.0)]
+        public void Intersects_PolygonOutsideValidRange_ThrowsArgumentException(
+            double minLng, double minLat, double maxLng, double maxLat)
         {
-            // Polygon far from any geohash grid
-            var polygon = CreateRectangle(0, 0, 0.00001, 0.00001);
-            var result = _sut.GetHashes(polygon, 9, GeohashInclusionCriteria.Intersects);
-            // Should return at least the cell containing the polygon
-            Assert.NotEmpty(result);
+            var polygon = new Polygon(new LinearRing(new[]
+            {
+                new Coordinate(minLng, minLat),
+                new Coordinate(minLng, maxLat),
+                new Coordinate(maxLng, maxLat),
+                new Coordinate(maxLng, minLat),
+                new Coordinate(minLng, minLat)
+            }));
+
+            Assert.Throws<ArgumentException>(() =>
+                _sut.GetHashes(polygon, 5, GeohashInclusionCriteria.Intersects));
         }
 
 

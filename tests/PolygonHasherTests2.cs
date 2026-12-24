@@ -212,13 +212,13 @@ namespace Geohash.Tests
             var world = CreateWorldPolygon();
             int precision = 1;
 
-            var reportedValues = new ConcurrentBag<double>();
+            var reportedValues = new ConcurrentQueue<double>();
             var completionEvent = new ManualResetEventSlim(false);
 
             // Use synchronous progress reporter
             var progress = new SynchronousProgress<double>(value =>
             {
-                reportedValues.Add(value);
+                reportedValues.Enqueue(value);
                 if (value >= 1.0)
                 {
                     completionEvent.Set();
@@ -231,21 +231,19 @@ namespace Geohash.Tests
             bool completed = completionEvent.Wait(TimeSpan.FromSeconds(5));
             Assert.True(completed, "Progress did not reach 100%");
 
-            // Convert to sorted list for assertion
-            var sortedValues = reportedValues.OrderBy(v => v).ToList();
+            var values = reportedValues.ToList();
 
-            Assert.NotEmpty(sortedValues);
-            Assert.True(sortedValues[0] >= 0.0);
+            Assert.NotEmpty(values);
+            Assert.All(values, v => Assert.InRange(v, 0.0, 1.0));
 
-            // Check that values are non-decreasing (already sorted, so just verify)
-            for (int i = 1; i < sortedValues.Count; i++)
+            // Assert non-decreasing monotonicity in actual report arrival order (no pre-sorting)
+            for (int i = 1; i < values.Count; i++)
             {
-                Assert.True(sortedValues[i] >= sortedValues[i - 1],
-                    $"Progress went backward at index {i}");
+                Assert.True(values[i] >= values[i - 1],
+                    $"Progress went backward at index {i}: {values[i - 1]} -> {values[i]}");
             }
 
-            // Ensure it finished at 1.0
-            Assert.Equal(1.0, sortedValues.Last(), 9);
+            Assert.Equal(1.0, values[^1], 9);
         }
 
         [Fact]
