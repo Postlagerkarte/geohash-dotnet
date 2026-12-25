@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using NetTopologySuite.Geometries;
 using Xunit;
 using Geohash;
@@ -263,6 +264,20 @@ namespace Geohash.Tests
 
             Assert.Throws<OperationCanceledException>(() =>
                 _sut.GetHashes(world, 1, cancellationToken: cts.Token));
+        }
+
+        [Fact]
+        public async Task GetHashes_CanceledWhileFillingHugeInterior_StopsPromptly()
+        {
+            // About a billion cells, nearly all in blocks that no polygon edge touches.
+            var world = CreateWorldPolygon();
+            using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+            var work = Task.Run(() => _sut.GetHashes(world, 6, cancellationToken: cts.Token));
+            var finished = await Task.WhenAny(work, Task.Delay(TimeSpan.FromSeconds(10)));
+
+            Assert.True(finished == work, "Cancellation was ignored for 10 seconds.");
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => work);
         }
     }
 }
