@@ -77,6 +77,43 @@ public static class PlaygroundGeo
         return (180.0 / (1L << (totalBits / 2)), 360.0 / (1L << ((totalBits + 1) / 2)));
     }
 
+    // ── The 9-cell shortcut ─────────────────────────────────────
+
+    /// <summary>The cell of a point and its neighbors. Fewer than 9 different cells next to a pole.</summary>
+    public static HashSet<string> NineCells(double lat, double lng, int precision)
+    {
+        string center = Hasher.Encode(lat, lng, precision);
+        return [center, .. Hasher.GetNeighbors(center).Values];
+    }
+
+    /// <summary>
+    /// Share of a circle's area that is not in <paramref name="cells"/>, from points in a sunflower pattern:
+    /// each point stands for the same area on the sphere, also at a pole and across the date line.
+    /// </summary>
+    public static double MissedShare(double lat, double lng, double radiusMeters, int precision, HashSet<string> cells)
+    {
+        const int points = 2_500;
+        const double toRadians = Math.PI / 180.0;
+        double turn = Math.PI * (3.0 - Math.Sqrt(5.0)); // golden angle
+        double sinLat = Math.Sin(lat * toRadians), cosLat = Math.Cos(lat * toRadians);
+        double sinHalfRadius = Math.Sin(radiusMeters / RadiusHasher.EarthRadiusMeters / 2.0);
+
+        int missed = 0;
+        for (int i = 0; i < points; i++)
+        {
+            double distance = 2.0 * Math.Asin(sinHalfRadius * Math.Sqrt((i + 0.5) / points));
+            var (sinBearing, cosBearing) = Math.SinCos(i * turn);
+            var (sinDistance, cosDistance) = Math.SinCos(distance);
+
+            double sinLat2 = Math.Clamp(sinLat * cosDistance + cosLat * sinDistance * cosBearing, -1.0, 1.0);
+            double lngOffset = Math.Atan2(sinBearing * sinDistance, cosLat * cosDistance - sinLat * sinDistance * cosBearing);
+
+            string cell = Hasher.Encode(Math.Asin(sinLat2) / toRadians, lng + lngOffset / toRadians, precision);
+            if (!cells.Contains(cell)) missed++;
+        }
+        return (double)missed / points;
+    }
+
     // ── Preset shapes ───────────────────────────────────────────
 
     /// <summary>Parametric heart centered on a point, ~<paramref name="heightMeters"/> tall.</summary>
@@ -140,6 +177,15 @@ public static class PlaygroundGeo
         < 100 => ms.ToString("0.#", CultureInfo.InvariantCulture) + " ms",
         < 10_000 => (ms / 1000).ToString("0.##", CultureInfo.InvariantCulture) + " s",
         _ => (ms / 1000).ToString("N0", CultureInfo.InvariantCulture) + " s",
+    };
+
+    /// <summary>Whole percent, but never "0%" for a share above zero, or "100%": the cell of the center is never missed.</summary>
+    public static string Share(double share) => share switch
+    {
+        0 => "0%",
+        < 0.01 => "less than 1%",
+        > 0.99 => "more than 99%",
+        _ => (share * 100).ToString("0", CultureInfo.InvariantCulture) + "%",
     };
 
     public static string Num(long n) => n.ToString("N0", CultureInfo.InvariantCulture);

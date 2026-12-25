@@ -126,11 +126,29 @@
                 </div>
 
                 <div class="ctl-section">
+                    <div class="switch-row">
+                        <span id="nine-label">Compare with the 9-cell shortcut<small>Encode() + GetNeighbors(), written by hand</small></span>
+                        <button type="button" role="switch" aria-checked="@(_compareNine ? "true" : "false")" aria-labelledby="nine-label"
+                                class="switch @(_compareNine ? "on" : null)" @onclick="ToggleCompareNine"></button>
+                    </div>
+                    @if (_compareNine && _nineMissedShare is double missed)
+                    {
+                        <p class="hint" role="status">@NineSentence(missed)</p>
+                        <p class="hint cell-key"><span><i></i>in the 9 cells (thick outline)</span><span><i class="missed"></i>not in the 9 cells</span></p>
+                        @if (_radiusAutoPrecision && missed > 0)
+                        {
+                            <p class="hint">Auto picks cells much smaller than the radius, which is unfair to the shortcut. Turn Auto off, or try Berlin below.</p>
+                        }
+                    }
+                </div>
+
+                <div class="ctl-section">
                     <div class="ctl-label"><span>Try</span></div>
                     <div class="chips">
                         <button class="chip" @onclick='() => GoRadius(48.85660, 2.35220, 1500)'>🥐 Cafés near Paris</button>
                         <button class="chip" @onclick='() => GoRadius(25.06880, -77.33930, 60_000)'>🏝 Nassau 60 km</button>
                         <button class="chip" @onclick='() => GoRadius(80.5, 179.5, 150_000)'>🧊 Arctic date line</button>
+                        <button class="chip" @onclick="GoNineCells">🐻 Berlin 5 km, 9 cells</button>
                     </div>
                 </div>
 
@@ -336,6 +354,9 @@
     private int _radiusEffectivePrecision = 7;
     private GeohashInclusionCriteria _radiusCriteria = GeohashInclusionCriteria.Intersects;
     private (double Lat, double Lng)? _radiusCenter;
+    private bool _compareNine;
+    private double? _nineMissedShare;            // of the circle's area, 0 to 1
+    private int _notInNineCount;
 
     // polygon
     private bool _drawing;
@@ -475,6 +496,7 @@
                     break;
 
                 case 4: // radius use case
+                    _compareNine = false;
                     await SetModeAsync(PlayMode.Radius, fromUser: false);
                     await GoRadius(48.85660, 2.35220, 1500);
                     break;
@@ -797,12 +819,22 @@
     private async Task ToggleRadiusAuto() { _radiusAutoPrecision = !_radiusAutoPrecision; await ComputeRadiusAsync(fit: false); }
     private async Task SetRadiusCriteria(GeohashInclusionCriteria c) { _radiusCriteria = c; await ComputeRadiusAsync(fit: false); }
 
-    private async Task GoRadius(double lat, double lng, double meters)
+    private async Task ToggleCompareNine() { _compareNine = !_compareNine; await ComputeRadiusAsync(fit: false); }
+
+    // Precision 5 is what the usual cell size tables suggest for 5 km. Auto would make the shortcut look worse than it is.
+    private async Task GoNineCells()
+    {
+        _compareNine = true;
+        await GoRadius(52.52, 13.405, 5_000, precision: 5);
+    }
+
+    private async Task GoRadius(double lat, double lng, double meters, int? precision = null)
     {
         _radiusCenter = (lat, lng);
         _radiusMeters = meters;
         _radiusSlider = MetersToSlider(meters);
-        _radiusAutoPrecision = true;
+        _radiusAutoPrecision = precision is null;
+        _radiusManualPrecision = precision ?? _radiusManualPrecision;
         await ComputeRadiusAsync(fit: true);
     }
 
@@ -815,6 +847,7 @@
             ? RadiusHasher.GetPrecisionForRadius(_radiusMeters, lat)
             : _radiusManualPrecision;
         _radiusEffectivePrecision = p;
+        _nineMissedShare = null;
 
         // Soft cap so the browser stays smooth — the library itself happily goes further.
         var (cw, ch) = RadiusHasher.GetCellSizeMeters(p, lat);
@@ -839,24 +872,27 @@
             sorted.Sort(StringComparer.Ordinal);
             var (bounds, _) = ToBounds(sorted, lng);
 
-            await Js("drawCells", "cells", bounds, Array.Empty<string>(), new
+            if (_compareNine)
             {
-                color = "#22d3ee",
-                weight = 1.0,
-                opacity = 0.8,
-                fillOpacity = 0.14,
-                animate = true,
-            });
+                bounds = [.. bounds, .. await DrawNineCellsAsync(lat, lng, p, sorted)];
+            }
+            else
+            {
+                await Js("clearLayer", "nine");
+                await Js("drawCells", "cells", bounds, Array.Empty<string>(), new
+                {
+                    color = "#22d3ee",
+                    weight = 1.0,
+                    opacity = 0.8,
+                    fillOpacity = 0.14,
+                    animate = true,
+                });
+            }
             await Js("drawCircle", lat, lng, _radiusMeters);
 
             if (fit && bounds.Length >= 4)
             {
-                double s = double.MaxValue, w = double.MaxValue, n = double.MinValue, e = double.MinValue;
-                for (int i = 0; i < bounds.Length; i += 4)
-                {
-                    s = Math.Min(s, bounds[i]); w = Math.Min(w, bounds[i + 1]);
-                    n = Math.Max(n, bounds[i + 2]); e = Math.Max(e, bounds[i + 3]);
-                }
+                var (s, w, n, e) = Extent(bounds);
                 await Js("fitBounds", s, w, n, e);
             }
         });
@@ -864,6 +900,58 @@
         RefreshStats();
         RefreshSnippet();
         await SaveUrlAsync();
+    }
+
+    /// <summary>Draws the covering split by the 9 cells, and measures what they miss. Returns the bounds of the 9 cells.</summary>
+    private async Task<double[]> DrawNineCellsAsync(double lat, double lng, int p, List<string> covering)
+    {
+        var nine = PlaygroundGeo.NineCells(lat, lng, p);
+
+        // Every cell that touches the circle is one of the 9: nothing is missed. Points alone could overlook a sliver.
+        var touching = _radiusCriteria == GeohashInclusionCriteria.Intersects
+            ? covering
+            : (IEnumerable<string>)Radius.GetHashes(lat, lng, _radiusMeters, p, GeohashInclusionCriteria.Intersects);
+        _nineMissedShare = touching.All(nine.Contains)
+            ? 0
+            : Math.Max(PlaygroundGeo.MissedShare(lat, lng, _radiusMeters, p, nine), double.Epsilon);
+
+        var inNine = covering.Where(nine.Contains).ToList();
+        var notInNine = covering.Where(h => !nine.Contains(h)).ToList();
+        _notInNineCount = notInNine.Count;
+
+        await Js("drawCells", "cells", ToBounds(inNine, lng).bounds, Array.Empty<string>(), new
+        {
+            color = "#22d3ee",
+            weight = 1.0,
+            opacity = 0.8,
+            fillOpacity = 0.14,
+            animate = false,
+        });
+        await Js("drawCells", "cells", ToBounds(notInNine, lng).bounds, Array.Empty<string>(), new
+        {
+            color = "#f472b6",
+            weight = 1.0,
+            opacity = 0.8,
+            fillOpacity = 0.5,
+            hatch = true,
+            animate = false,
+            append = true,
+        });
+
+        var (nineBounds, _) = ToBounds(nine.ToList(), lng);
+        var (s, w, n, e) = Extent(nineBounds);
+        await Js("drawOutline", "nine", s, w, n, e, "#22d3ee", 3, null, 0);
+        return nineBounds;
+    }
+
+    private string NineSentence(double missed)
+    {
+        if (missed > 0) return $"The 9 cells miss {PlaygroundGeo.Share(missed)} of this circle.";
+
+        var (cw, ch) = RadiusHasher.GetCellSizeMeters(_radiusEffectivePrecision, _radiusCenter!.Value.Lat);
+        return _radiusMeters <= Math.Min(cw, ch)
+            ? "The 9 cells miss 0% of this circle: the shortcut is fine here, because the cells are large enough."
+            : "The 9 cells miss 0% of this circle, but only because its center is far enough from the edges of its cell.";
     }
 
     // ── Polygon ─────────────────────────────────────────────────
@@ -1050,6 +1138,18 @@
             hashes[i] = sorted[i];
         }
         return (bounds, hashes);
+    }
+
+    /// <summary>The box around a flat list of [south, west, north, east, …].</summary>
+    private static (double S, double W, double N, double E) Extent(double[] bounds)
+    {
+        double s = double.MaxValue, w = double.MaxValue, n = double.MinValue, e = double.MinValue;
+        for (int i = 0; i < bounds.Length; i += 4)
+        {
+            s = Math.Min(s, bounds[i]); w = Math.Min(w, bounds[i + 1]);
+            n = Math.Max(n, bounds[i + 2]); e = Math.Max(e, bounds[i + 3]);
+        }
+        return (s, w, n, e);
     }
 
     private async Task RunBusyAsync(Func<Task> work)
@@ -1251,6 +1351,16 @@
             sb.AppendLine($"// → {PlaygroundGeo.Num(_cellCount)} cells · {PlaygroundGeo.Duration(_elapsedMs)} (in-browser wasm)");
             sb.AppendLine();
             string a = Hasher.Encode(lat, lng, _radiusEffectivePrecision);
+            if (_compareNine && _nineMissedShare is double missed)
+            {
+                sb.AppendLine("// the 9-cell shortcut, for comparison:");
+                sb.AppendLine("var geohasher = new Geohasher();");
+                sb.AppendLine($"string center = geohasher.Encode({Fmt(lat)}, {Fmt(lng)}, {_radiusEffectivePrecision});");
+                sb.AppendLine("var nine = geohasher.GetNeighbors(center).Values.Append(center);");
+                sb.AppendLine("int notInNine = cells.Except(nine).Count();");
+                sb.AppendLine($"// → {PlaygroundGeo.Num(_notInNineCount)} cells · misses {PlaygroundGeo.Share(missed)} of the circle");
+                sb.AppendLine();
+            }
             sb.AppendLine($"double m = RadiusHasher.GetDistanceMeters(\"{a}\", cells.First());");
             sb.AppendLine();
             sb.AppendLine("// proximity search on any plain database:");
@@ -1301,7 +1411,7 @@
         {
             PlayMode.Explore => _selHash is null ? "e" : $"e/{_selHash}",
             PlayMode.Radius when _radiusCenter is not null =>
-                $"r/{Fmt(_radiusCenter.Value.Lat)},{Fmt(_radiusCenter.Value.Lng)},{FmtR(_radiusMeters)},{(_radiusAutoPrecision ? "auto" : _radiusEffectivePrecision.ToString(CultureInfo.InvariantCulture))},{(_radiusCriteria == GeohashInclusionCriteria.Contains ? "c" : "i")}",
+                $"r/{Fmt(_radiusCenter.Value.Lat)},{Fmt(_radiusCenter.Value.Lng)},{FmtR(_radiusMeters)},{(_radiusAutoPrecision ? "auto" : _radiusEffectivePrecision.ToString(CultureInfo.InvariantCulture))},{(_radiusCriteria == GeohashInclusionCriteria.Contains ? "c" : "i")}{(_compareNine ? ",9" : "")}",
             PlayMode.Polygon when polyTag is not null => $"p/{polyTag}",
             PlayMode.Radius => "r",
             _ => "p",
@@ -1341,13 +1451,13 @@
                     double lat = double.Parse(seg[0], CultureInfo.InvariantCulture);
                     double lng = double.Parse(seg[1], CultureInfo.InvariantCulture);
                     double r = double.Parse(seg[2], CultureInfo.InvariantCulture);
-                    if (seg.Length > 3 && seg[3] != "auto")
-                    {
-                        _radiusAutoPrecision = false;
-                        _radiusManualPrecision = Math.Clamp(int.Parse(seg[3], CultureInfo.InvariantCulture), 1, 12);
-                    }
+                    int? precision = seg.Length > 3 && seg[3] != "auto"
+                        ? Math.Clamp(int.Parse(seg[3], CultureInfo.InvariantCulture), 1, 12)
+                        : null;
                     if (seg.Length > 4 && seg[4] == "c") _radiusCriteria = GeohashInclusionCriteria.Contains;
-                    await GoRadius(Math.Clamp(lat, -90, 90), lng, Math.Clamp(r, 1, 5_000_000));
+                    _compareNine = seg.Length > 5 && seg[5] == "9";
+                    await Js("clearLayer", "grid"); // drawn for Explore before the link was read
+                    await GoRadius(Math.Clamp(lat, -90, 90), lng, Math.Clamp(r, 1, 5_000_000), precision);
                     break;
 
                 case "p" when parts.Length == 2:

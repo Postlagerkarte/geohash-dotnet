@@ -183,6 +183,20 @@ function addLabel(g, lat, lng, html, cls) {
     if (lng > 150) L.marker([clampLat(lat), lng - 360], { icon, interactive: false, keyboard: false }).addTo(g);
 }
 
+// Diagonal stripes, so that cells differ in more than color. Only for the canvas renderer,
+// which hands the fill color to the canvas as it is.
+function hatch(color) {
+    const size = 8;
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = size;
+    const ctx = tile.getContext('2d');
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    for (const x of [-size, 0, size]) { ctx.moveTo(x, size); ctx.lineTo(x + size, 0); }
+    ctx.stroke();
+    return ctx.createPattern(tile, 'repeat');
+}
+
 // Batch cell rendering. bounds = flat [s,w,n,e,...] in hash-sorted order,
 // so the staggered reveal sweeps along the Z-order curve.
 export function drawCells(name, bounds, hashes, opts) {
@@ -195,7 +209,7 @@ export function drawCells(name, bounds, hashes, opts) {
         color: opts.color || '#22d3ee',
         weight: opts.weight ?? 1,
         opacity: opts.opacity ?? 0.75,
-        fillColor: opts.fillColor || opts.color || '#22d3ee',
+        fillColor: opts.hatch ? hatch(opts.color) : opts.fillColor || opts.color || '#22d3ee',
         fillOpacity: opts.fillOpacity ?? 0.13,
         interactive: false,
     };
@@ -379,7 +393,7 @@ export function clearLayer(name) {
 }
 
 export function clearShapes() {
-    for (const n of ['cells', 'selection', 'neighbors', 'children', 'zcurve', 'circle', 'polygon', 'ghost']) {
+    for (const n of ['cells', 'selection', 'neighbors', 'children', 'zcurve', 'circle', 'nine', 'polygon', 'ghost']) {
         clearLayer(n);
     }
 }
