@@ -10,6 +10,12 @@ namespace Geohash
     /// after truncating inputs to the requested maximum level.
     /// Truncation can expand the covered area; subsequent compression preserves it.
     /// </summary>
+    /// <remarks>
+    /// Instances are stateless and thread-safe.
+    /// For full API documentation, common pitfalls, and recipes, see
+    /// <see href="https://github.com/postlagerkarte/geohash-dotnet/blob/master/skills/geohash-dotnet/references/api.md">api.md</see>
+    /// (and the bundled <c>skills/geohash-dotnet/SKILL.md</c>).
+    /// </remarks>
     public class GeohashCompressor
     {
         // PrefixMasks[len] has the top (5 * len) bits set and the remaining bits 0.
@@ -198,11 +204,9 @@ namespace Geohash
 
                 // 4. Materialize already-sorted strings directly from surviving keys.
                 var result = new List<string>(top);
-                uint[] pairTbl = PairBase32;
-                char[] singleTbl = SingleBase32;
                 for (int i = 0; i < top; i++)
                 {
-                    result.Add(UnpackKey(keys[i], pairTbl, singleTbl));
+                    result.Add(UnpackKey(keys[i]));
                 }
                 return result;
             }
@@ -250,26 +254,29 @@ namespace Geohash
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static unsafe string UnpackKey(ulong key, uint[] pairTbl, char[] singleTbl)
+        private static string UnpackKey(ulong key)
         {
             int len = (int)(key & 0xFu);
-            char* buf = stackalloc char[Geohasher.MaxPrecision];
-            int i = 0;
-            int pairEnd = len & ~1;
-
-            while (i < pairEnd)
+            return string.Create(len, key, static (span, k) =>
             {
-                *(uint*)(buf + i) = pairTbl[(int)(key >> 54)];
-                key <<= 10;
-                i += 2;
-            }
+                uint[] pairTbl = PairBase32;
+                int pairEnd = span.Length & ~1;
+                int i = 0;
 
-            if (i < len)
-            {
-                buf[i] = singleTbl[(int)(key >> 59)];
-            }
+                while (i < pairEnd)
+                {
+                    uint pair = pairTbl[(int)(k >> 54)];
+                    span[i + 1] = (char)(pair >> 16);
+                    span[i] = (char)pair;
+                    k <<= 10;
+                    i += 2;
+                }
 
-            return new string(buf, 0, len);
+                if (i < span.Length)
+                {
+                    span[i] = SingleBase32[(int)(k >> 59)];
+                }
+            });
         }
 
         private static ulong[] Grow(ulong[] current, int count)

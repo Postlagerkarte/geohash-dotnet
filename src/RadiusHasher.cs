@@ -10,6 +10,12 @@ namespace Geohash
     /// Handles antimeridian wrapping and circles covering the poles.
     /// All members are thread-safe and the class is stateless.
     /// </summary>
+    /// <remarks>
+    /// Coordinates are always in <c>(latitude, longitude)</c> order. Instances are stateless and thread-safe.
+    /// For full API documentation, common pitfalls, and recipes, see
+    /// <see href="https://github.com/postlagerkarte/geohash-dotnet/blob/master/skills/geohash-dotnet/references/api.md">api.md</see>
+    /// (and the bundled <c>skills/geohash-dotnet/SKILL.md</c>).
+    /// </remarks>
     public class RadiusHasher
     {
         /// <summary>Mean Earth radius (IUGG) in meters.</summary>

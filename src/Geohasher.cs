@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace Geohash
 {
@@ -9,6 +10,12 @@ namespace Geohash
     /// Handles antimeridian (date line) wrapping and clamps latitude at the poles.
     /// All members are thread-safe and the class is stateless.
     /// </summary>
+    /// <remarks>
+    /// Coordinates are always in <c>(latitude, longitude)</c> order. Instances are stateless and thread-safe.
+    /// For full API documentation, common pitfalls, and recipes, see
+    /// <see href="https://github.com/postlagerkarte/geohash-dotnet/blob/master/skills/geohash-dotnet/references/api.md">api.md</see>
+    /// (and the bundled <c>skills/geohash-dotnet/SKILL.md</c>).
+    /// </remarks>
     public sealed class Geohasher
     {
         /// <summary>Maximum supported geohash precision.</summary>
@@ -214,30 +221,33 @@ namespace Geohash
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static unsafe string EncodeFromGrid(uint uLat, uint uLng, int precision)
+        internal static string EncodeFromGrid(uint uLat, uint uLng, int precision)
         {
-            char* buf = stackalloc char[MaxPrecision];
-            int i = precision - 1;
-
-            if ((precision & 1) != 0)
+            return string.Create(precision, (uLat, uLng), static (span, state) =>
             {
-                buf[i] = EvenSingleEncode[((uLng & 7u) << 2) | (uLat & 3u)];
-                uLng >>= 3;
-                uLat >>= 2;
-                i--;
-            }
+                uint lat = state.uLat;
+                uint lng = state.uLng;
+                int i = span.Length - 1;
 
-            uint[] pairTbl = PairEncode;
-            while (i >= 1)
-            {
-                uint idx = (((uLng & 31u) << 5) | (uLat & 31u)) & 1023u;
-                *(uint*)(buf + i - 1) = pairTbl[idx];
-                uLng >>= 5;
-                uLat >>= 5;
-                i -= 2;
-            }
+                if ((span.Length & 1) != 0)
+                {
+                    span[i] = EvenSingleEncode[((lng & 7u) << 2) | (lat & 3u)];
+                    lng >>= 3;
+                    lat >>= 2;
+                    i--;
+                }
 
-            return new string(buf, 0, precision);
+                uint[] pairTbl = PairEncode;
+                while (i >= 1)
+                {
+                    uint pair = pairTbl[(((lng & 31u) << 5) | (lat & 31u)) & 1023u];
+                    span[i] = (char)(pair >> 16);
+                    span[i - 1] = (char)pair;
+                    lng >>= 5;
+                    lat >>= 5;
+                    i -= 2;
+                }
+            });
         }
 
         /// <summary>Returns the (latitude, longitude) center point of the geohash cell.</summary>
@@ -354,45 +364,47 @@ namespace Geohash
         }
 
         /// <summary>Returns all 32 child sub-hashes (precision + 1) in base-32 order.</summary>
-        public unsafe string[] GetSubhashes(string geohash)
+        public string[] GetSubhashes(string geohash)
         {
             ValidateGeohash(geohash);
             if (geohash.Length >= MaxPrecision)
                 throw new ArgumentException($"Cannot generate subhashes for precision {MaxPrecision}.", nameof(geohash));
 
             int prefixLen = geohash.Length;
-            char* buf = stackalloc char[MaxPrecision];
+            int outLen = prefixLen + 1;
+            Span<char> buf = stackalloc char[MaxPrecision];
+            Span<char> target = buf.Slice(0, outLen);
             for (int i = 0; i < prefixLen; i++)
             {
                 char c = geohash[i];
-                buf[i] = (c >= 'A' && c <= 'Z') ? (char)(c | 0x20) : c;
+                target[i] = (c >= 'A' && c <= 'Z') ? (char)(c | 0x20) : c;
             }
 
-            int outLen = prefixLen + 1;
             var result = new string[32];
             for (int i = 0; i < 32; i++)
             {
-                buf[prefixLen] = Base32[i];
-                result[i] = new string(buf, 0, outLen);
+                target[prefixLen] = Base32[i];
+                result[i] = new string(target);
             }
             return result;
         }
 
         /// <summary>Returns the parent geohash (precision - 1).</summary>
-        public unsafe string GetParent(string geohash)
+        public string GetParent(string geohash)
         {
             ValidateGeohash(geohash);
             if (geohash.Length <= 1)
                 throw new ArgumentException("Cannot get parent of a precision-1 geohash.", nameof(geohash));
 
             int parentLen = geohash.Length - 1;
-            char* buf = stackalloc char[MaxPrecision];
-            for (int i = 0; i < parentLen; i++)
+            return string.Create(parentLen, geohash, static (span, src) =>
             {
-                char c = geohash[i];
-                buf[i] = (c >= 'A' && c <= 'Z') ? (char)(c | 0x20) : c;
-            }
-            return new string(buf, 0, parentLen);
+                for (int i = 0; i < span.Length; i++)
+                {
+                    char c = src[i];
+                    span[i] = (c >= 'A' && c <= 'Z') ? (char)(c | 0x20) : c;
+                }
+            });
         }
 
         /// <summary>Returns true if the string is a syntactically valid geohash (length 1–12, valid base-32 chars).</summary>
@@ -411,12 +423,13 @@ namespace Geohash
         // --- Internals ---
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static unsafe void DecodeToGrid(string geohash, out uint uLat, out uint uLng)
+        private static void DecodeToGrid(string geohash, out uint uLat, out uint uLng)
         {
             if (geohash is null || (uint)(geohash.Length - 1) >= MaxPrecision)
                 ThrowInvalidGeohash(geohash);
 
-            int len = geohash!.Length;
+            ReadOnlySpan<char> span = geohash!.AsSpan();
+            ReadOnlySpan<uint> pairs = MemoryMarshal.Cast<char, uint>(span);
             short[] evenTbl = EvenDeinterleave;
             short[] oddTbl = OddDeinterleave;
 
@@ -424,32 +437,44 @@ namespace Geohash
             uint lng = 0;
             uint badChars = 0;
             int err = 0;
-            int i = 0;
-            int pairEnd = len & ~1;
 
-            fixed (char* p = geohash)
+            if (BitConverter.IsLittleEndian)
             {
-                while (i < pairEnd)
+                for (int p = 0; p < pairs.Length; p++)
                 {
-                    uint c0 = p[i];
-                    uint c1 = p[i + 1];
+                    uint pair = pairs[p];
+                    uint c0 = pair & 0xFFFFu;
+                    uint c1 = pair >> 16;
                     badChars |= c0 | c1;
                     int combined = evenTbl[c0 & 127u] | oddTbl[c1 & 127u];
                     err |= combined;
                     lat = (lat << 5) | (uint)(combined & 0x1F);
                     lng = (lng << 5) | (uint)(combined >> 8);
-                    i += 2;
                 }
-
-                if (i < len)
+            }
+            else
+            {
+                for (int p = 0; p < pairs.Length; p++)
                 {
-                    uint c = p[i];
-                    badChars |= c;
-                    int d = evenTbl[c & 127u];
-                    err |= d;
-                    lng = (lng << 3) | (uint)(d >> 10);
-                    lat = (lat << 2) | (uint)((d >> 3) & 3);
+                    uint pair = pairs[p];
+                    uint c0 = pair >> 16;
+                    uint c1 = pair & 0xFFFFu;
+                    badChars |= c0 | c1;
+                    int combined = evenTbl[c0 & 127u] | oddTbl[c1 & 127u];
+                    err |= combined;
+                    lat = (lat << 5) | (uint)(combined & 0x1F);
+                    lng = (lng << 5) | (uint)(combined >> 8);
                 }
+            }
+
+            if ((span.Length & 1) != 0)
+            {
+                uint c = span[span.Length - 1];
+                badChars |= c;
+                int d = evenTbl[c & 127u];
+                err |= d;
+                lng = (lng << 3) | (uint)(d >> 10);
+                lat = (lat << 2) | (uint)((d >> 3) & 3);
             }
 
             if ((badChars >= 128u) | (err < 0))

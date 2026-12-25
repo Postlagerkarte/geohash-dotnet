@@ -9,8 +9,16 @@ namespace Geohash
     /// Earth on one side of the equator encloses the pole on that side.
     /// </summary>
     /// <remarks>
-    /// Rings can be open or closed and can have either orientation. All checks run in the constructor, so an instance
-    /// is always valid. Instances are thread-safe.
+    /// <para>
+    /// Coordinates are in <c>(latitude, longitude)</c> order. Rings can be open or closed and can have either
+    /// orientation. All checks run in the constructor, so an instance is always valid. Instances are immutable and
+    /// thread-safe.
+    /// </para>
+    /// <para>
+    /// For full API documentation, common pitfalls, and recipes, see
+    /// <see href="https://github.com/postlagerkarte/geohash-dotnet/blob/master/skills/geohash-dotnet/references/api.md">api.md</see>
+    /// (and the bundled <c>skills/geohash-dotnet/SKILL.md</c>).
+    /// </para>
     /// </remarks>
     public sealed class GeoPolygon
     {

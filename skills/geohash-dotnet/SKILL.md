@@ -34,7 +34,7 @@ holes and the date line. Own code often fails there, for example in Fiji.
 
 Do not use this library when:
 
-- the database already has a spatial index (PostGIS, SQL Server `geography`, MongoDB `2dsphere`, Redis GEO). Use that index.
+- you are running database spatial queries and the database already has a spatial index (PostGIS, SQL Server `geography`, MongoDB `2dsphere`, Redis GEO). Use that index for database queries (`ZoneIndex<TKey>` still works well for in-memory geofencing without a DB round-trip).
 - you need only a plain encode and do not want a dependency. The algorithm is about 20 lines.
 - you need the k nearest neighbors, WKT or GeoJSON parsing, or .NET Framework. It has none of these.
 
@@ -91,7 +91,9 @@ For a polygon, replace two lines: `polygonHasher.GetHashes(polygon, P, GeohashIn
 `polygon.Contains(p.Lat, p.Lng)`.
 
 Choose `P` once, when you design the column. `RadiusHasher.GetPrecisionForRadius(typicalRadius, latitude)` is a start. Use one
-less if the `IN` list is too long. One more character means about 32 times more cells.
+less if the `IN` list is too long. One more character means about 32 times more cells. Both `RadiusHasher.GetHashes` and
+`PolygonHasher.GetHashes` cap the bounding grid at `maxCandidateCells = 10_000_000` by default and throw `ArgumentException` if
+exceeded (pass a higher value only if you intentionally need a larger covering).
 
 ## Mistakes that give wrong results without an error
 

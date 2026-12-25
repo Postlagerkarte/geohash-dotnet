@@ -4,6 +4,8 @@ Find the version that you use now, and read from there to the end.
 
 ## Changes without an error
 
+**Coming from 2.3.0 or 3.0.0? Your stored geohashes and neighbors do NOT change—you do not need to re-index your database.**
+
 These change results, and neither the compiler nor an exception tells you.
 
 | You come from | What is different |
@@ -53,6 +55,16 @@ Then continue with the next section.
 - `RadiusHasher.GetHashes` always needs a precision. The old automatic choice is
   `RadiusHasher.GetPrecisionForRadius(radius, latitude)`.
 - Input checks are stricter. A polygon with coordinates outside ±90 / ±180, or one that is not valid, throws `ArgumentException`.
+  Before deploying, you can dry-run your stored polygons against v4 validation:
+  ```cs
+  foreach (var (id, ntsPolygon) in LoadStoredPolygons())
+  {
+      try { _ = ntsPolygon.ToGeoPolygon(); }
+      catch (ArgumentException ex) { logger.LogWarning("Zone {Id}: {Message}", id, ex.Message); }
+  }
+  ```
+- `PolygonHasher.GetHashes` now caps the bounding grid at `maxCandidateCells = 10_000_000` by default (matching `RadiusHasher`)
+  and throws `ArgumentException` if exceeded. Pass a higher `maxCandidateCells` if you intentionally need a larger covering.
 - Polygons that cross the date line work with holes and with any outline.
 - Uppercase geohashes are accepted, and results are always lowercase.
 - `ZoneIndex` is new. It finds the zones that contain a point, in memory. If you loop over your zones, it can replace the loop.

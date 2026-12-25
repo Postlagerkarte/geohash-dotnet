@@ -23,19 +23,21 @@ namespace Geohash
         /// </param>
         /// <param name="progress">Reports 0.0 to 1.0; updates throttled to 1% increments.</param>
         /// <param name="cancellationToken">Token to cancel the operation.</param>
+        /// <param name="maxCandidateCells">Safety limit on the number of bounding-grid cells examined (must be positive).</param>
         /// <returns>Set of geohash strings covering the polygon.</returns>
-        /// <exception cref="ArgumentException">The polygon is not valid.</exception>
+        /// <exception cref="ArgumentException">The polygon is not valid, or the candidate-cell limit is exceeded.</exception>
         public static HashSet<string> GetHashes(
             this PolygonHasher hasher,
             Polygon polygon,
             int geohashPrecision,
             GeohashInclusionCriteria geohashInclusionCriteria,
             IProgress<double>? progress = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            long maxCandidateCells = 10_000_000)
         {
             if (hasher == null) throw new ArgumentNullException(nameof(hasher));
             return hasher.GetHashes(
-                polygon.ToGeoPolygon(), geohashPrecision, geohashInclusionCriteria, progress, cancellationToken);
+                polygon.ToGeoPolygon(), geohashPrecision, geohashInclusionCriteria, progress, cancellationToken, maxCandidateCells);
         }
 
         /// <summary>Copies the rings of a NetTopologySuite polygon. Z and M values are dropped.</summary>

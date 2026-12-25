@@ -7,9 +7,17 @@ namespace Geohash
     /// <summary>Finds the polygons that contain a point, without a test of every polygon.</summary>
     /// <typeparam name="TKey">What identifies a zone, for example a name or a database id.</typeparam>
     /// <remarks>
-    /// The result is always the same as with <see cref="GeoPolygon.Contains"/> for each polygon: borders are included,
-    /// and zones can have holes, cross the date line or go around a pole. For a zone with several parts, add the same key
-    /// once per part. Instances are immutable and thread-safe.
+    /// <para>
+    /// Coordinates are in <c>(latitude, longitude)</c> order. The result is always the same as with
+    /// <see cref="GeoPolygon.Contains"/> for each polygon: borders are included, and zones can have holes, cross the
+    /// date line or go around a pole. For a zone with several parts, add the same key once per part. Instances are
+    /// immutable and thread-safe.
+    /// </para>
+    /// <para>
+    /// For full API documentation, common pitfalls, and recipes, see
+    /// <see href="https://github.com/postlagerkarte/geohash-dotnet/blob/master/skills/geohash-dotnet/references/api.md">api.md</see>
+    /// (and the bundled <c>skills/geohash-dotnet/SKILL.md</c>).
+    /// </para>
     /// </remarks>
     public sealed class ZoneIndex<TKey> where TKey : notnull
     {

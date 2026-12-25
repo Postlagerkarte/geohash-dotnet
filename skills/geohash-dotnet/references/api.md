@@ -1,10 +1,10 @@
 # geohash-dotnet: API reference
 
 For writing code that uses the NuGet package: signatures, exceptions, traps and recipes. Describes version 4.0.0.
-If this file and the installed package disagree, the assembly and its XML documentation (`lib/netstandard2.1/Geohash.xml`) are right.
+If this file and the installed package disagree, the assembly and its XML documentation (`lib/net8.0/Geohash.xml` or `lib/netstandard2.1/Geohash.xml`) are right.
 Human introduction: [README.md](https://github.com/postlagerkarte/geohash-dotnet/blob/master/README.md).
 
-- Package `geohash-dotnet`; namespace `Geohash`; assembly `Geohash.dll`; target `netstandard2.1` (no .NET Framework).
+- Package `geohash-dotnet`; namespace `Geohash`; assembly `Geohash.dll`; targets `netstandard2.1;net8.0` (trim and AOT compatible on .NET 8+, no `unsafe` code, no .NET Framework).
 - No dependencies, no configuration, no I/O. Polygons are `Geohash.GeoPolygon`.
 - For NetTopologySuite (NTS) polygons add the package `geohash-dotnet.NetTopologySuite`. Same namespace `Geohash`, two extension methods.
 - `Geohasher`, `RadiusHasher`, `PolygonHasher` and `GeohashCompressor` have a parameterless constructor and no instance state. Share one
@@ -63,7 +63,8 @@ public class PolygonHasher
 {
     public HashSet<string> GetHashes(GeoPolygon polygon, int geohashPrecision,
         GeohashInclusionCriteria geohashInclusionCriteria,                  // required
-        IProgress<double>? progress = null, CancellationToken cancellationToken = default);
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default,
+        long maxCandidateCells = 10_000_000);
 }
 
 public readonly record struct GeoPoint(double Latitude, double Longitude);
@@ -107,7 +108,9 @@ public static class NetTopologySuiteExtensions
 {
     public static GeoPolygon ToGeoPolygon(this NetTopologySuite.Geometries.Polygon polygon);
     public static HashSet<string> GetHashes(this PolygonHasher hasher, NetTopologySuite.Geometries.Polygon polygon,
-        /* then the same parameters as PolygonHasher.GetHashes */);
+        int geohashPrecision, GeohashInclusionCriteria geohashInclusionCriteria,
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default,
+        long maxCandidateCells = 10_000_000);
 }
 ```
 
@@ -136,6 +139,8 @@ Cell size, width x height at the equator; multiply the width by cos(latitude):
 | `RadiusHasher.GetHashes`: more grid cells to examine than `maxCandidateCells` | `ArgumentException` |
 | `RadiusHasher.GetHashes`: radius 0 | `Contains`: empty set. `Intersects`: the cell of the point (up to 4 cells if it is on a border) |
 | `PolygonHasher`: polygon null | `ArgumentNullException` |
+| `PolygonHasher.GetHashes`: `maxCandidateCells <= 0` | AOORE |
+| `PolygonHasher.GetHashes`: bounding grid exceeds `maxCandidateCells` | `ArgumentException` |
 | `new GeoPolygon`: exterior ring null | `ArgumentNullException` |
 | `new GeoPolygon`: coordinate not finite or outside ±90 / ±180 | `ArgumentException` |
 | `new GeoPolygon`: rings cross, overlap or touch themselves; hole outside, nested, or cutting the interior in two (OGC rules) | `ArgumentException` |
@@ -170,9 +175,10 @@ Cell size, width x height at the equator; multiply the width by cos(latitude):
    The result changes with the radius and the latitude: 1,500 m gives 7 at latitude 0 and 6 at 52.5. Never call it per query
    against a stored fixed-length column. The number of cells varies a lot: about 20 to 1,300 for circles from 100 m to 100 km up
    to latitude 70, typically 130 to 180.
-5. Cell count grows about 32 times per level. `PolygonHasher` has no limit: estimate `area / cell area` before you call it.
-   `maxCandidateCells` counts the bounding grid, not the result. With the precision from `GetPrecisionForRadius`, `GetHashes` can
-   throw next to a pole (latitude 90, radius 10 m). Use a coarser precision there.
+5. Cell count grows about 32 times per level. Both `RadiusHasher` and `PolygonHasher` default to `maxCandidateCells = 10_000_000`
+   and throw `ArgumentException` if the bounding grid exceeds it (raise the parameter if you intentionally need a larger covering).
+   `maxCandidateCells` counts the bounding grid, not the result. With the precision from `GetPrecisionForRadius`, `RadiusHasher.GetHashes`
+   can throw next to a pole (latitude 90, radius 10 m). Use a coarser precision there.
 6. `Compress` output has mixed lengths. Equality or `IN` against a fixed-length column misses rows. Test all prefixes.
 7. `Compress` with `maxLevel` below the input length cuts hashes and can enlarge the area. `minLevel` stops merging at that
    level; it does not split shorter input.

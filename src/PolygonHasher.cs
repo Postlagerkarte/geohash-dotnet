@@ -11,6 +11,12 @@ namespace Geohash
     /// Generates geohashes covering a polygon. The grid continues past the date line, so a polygon that crosses it
     /// needs no split.
     /// </summary>
+    /// <remarks>
+    /// Polygon coordinates use <see cref="GeoPoint"/> in <c>(latitude, longitude)</c> order. Instances are stateless and thread-safe.
+    /// For full API documentation, common pitfalls, and recipes, see
+    /// <see href="https://github.com/postlagerkarte/geohash-dotnet/blob/master/skills/geohash-dotnet/references/api.md">api.md</see>
+    /// (and the bundled <c>skills/geohash-dotnet/SKILL.md</c>).
+    /// </remarks>
     public class PolygonHasher
     {
         // Oriented so Y1 <= Y2 (Dy >= 0) for branch-minimal ray-cast and SAT box intersection.
@@ -72,13 +78,15 @@ namespace Geohash
         /// </param>
         /// <param name="progress">Reports 0.0 to 1.0; updates throttled to 1% increments.</param>
         /// <param name="cancellationToken">Token to cancel the operation.</param>
+        /// <param name="maxCandidateCells">Safety limit on the number of bounding-grid cells examined (must be positive).</param>
         /// <returns>Set of geohash strings covering the polygon.</returns>
         public HashSet<string> GetHashes(
             GeoPolygon polygon,
             int geohashPrecision,
             GeohashInclusionCriteria geohashInclusionCriteria,
             IProgress<double>? progress = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            long maxCandidateCells = 10_000_000)
         {
             if (polygon == null) throw new ArgumentNullException(nameof(polygon));
             if (geohashPrecision < 1 || geohashPrecision > Geohasher.MaxPrecision)
@@ -92,6 +100,13 @@ namespace Geohash
                     nameof(geohashInclusionCriteria),
                     geohashInclusionCriteria,
                     "Unknown inclusion criterion.");
+            }
+
+            if (maxCandidateCells <= 0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(maxCandidateCells), maxCandidateCells,
+                    "The candidate-cell limit must be positive.");
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -125,7 +140,17 @@ namespace Geohash
             int endLatIdx = (int)Math.Ceiling(maxLat / latStep);
             int startLngIdx = (int)Math.Floor(minLng / lngStep);
             int endLngIdx = (int)Math.Ceiling(maxLng / lngStep);
-            long totalCells = (long)(endLatIdx - startLatIdx) * (endLngIdx - startLngIdx);
+            long totalCells = ((long)endLatIdx - startLatIdx) * ((long)endLngIdx - startLngIdx);
+            if (totalCells > maxCandidateCells)
+            {
+                throw new ArgumentException(
+                    $"Search would examine {totalCells:N0} cells " +
+                    $"(limit {maxCandidateCells:N0}). " +
+                    $"Reduce precision (currently {geohashPrecision}) or polygon size, " +
+                    $"or raise {nameof(maxCandidateCells)}.",
+                    nameof(maxCandidateCells));
+            }
+
             int estCap = totalCells > 1_500_000 ? 1_000_000 : (int)Math.Max(16, totalCells);
             var results = new HashSet<string>(estCap, StringComparer.Ordinal);
 

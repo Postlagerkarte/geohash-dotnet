@@ -18,6 +18,23 @@ HashSet<string> cells = new PolygonHasher().GetHashes(zone, 6, GeohashInclusionC
 GeoPolygon converted = zone.ToGeoPolygon(); // convert once if you use the polygon several times
 ```
 
-Since version 4, geohash-dotnet itself has no dependencies. If you pass NetTopologySuite polygons to `PolygonHasher`, add this
-package. Two things in your code can need a change: the enum is now `GeohashInclusionCriteria`, no longer nested in
-`PolygonHasher`, and `GetHashes` has no default for it. The old default was `GeohashInclusionCriteria.Contains`.
+## Antimeridian and poles
+
+NetTopologySuite treats coordinates as planar and its `IsValid` and `Covers` methods fail on polygons that cross the date line
+(±180° longitude). `ToGeoPolygon()` unwraps consecutive longitudes across the antimeridian without splitting the geometry, so
+crossing polygons (including non-convex outlines, holes, and polar rings) work directly in `PolygonHasher` and `ZoneIndex`. See
+[Exact polygons across the date line and poles](https://github.com/postlagerkarte/geohash-dotnet/blob/master/docs/exact-polygons-dateline-poles.md).
+
+## Safety limit
+
+`GetHashes` accepts the same optional `maxCandidateCells` parameter as `PolygonHasher.GetHashes` (default `10_000_000`
+bounding-grid cells; throws `ArgumentException` if exceeded). Pass a larger value only when you intentionally want a bigger
+covering.
+
+## Upgrading from version 3
+
+Since version 4, `geohash-dotnet` itself has no dependencies. If you pass NetTopologySuite polygons to `PolygonHasher`, install
+this package (`dotnet add package geohash-dotnet.NetTopologySuite`) and recompile. Two things in your code can need a change:
+the enum is now top-level `GeohashInclusionCriteria` (no longer nested in `PolygonHasher`), and `GetHashes` requires it
+explicitly (the old default was `GeohashInclusionCriteria.Contains`). See
+[upgrading-to-4.md](https://github.com/postlagerkarte/geohash-dotnet/blob/master/docs/upgrading-to-4.md) for full details.

@@ -273,7 +273,9 @@ namespace Geohash.Tests
             var world = CreateWorldPolygon();
             using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
 
-            var work = Task.Run(() => _sut.GetHashes(world, 6, GeohashInclusionCriteria.Contains, cancellationToken: cts.Token));
+            var work = Task.Run(() => _sut.GetHashes(
+                world, 6, GeohashInclusionCriteria.Contains,
+                cancellationToken: cts.Token, maxCandidateCells: long.MaxValue));
             var finished = await Task.WhenAny(work, Task.Delay(TimeSpan.FromSeconds(10)));
 
             Assert.True(finished == work, "Cancellation was ignored for 10 seconds.");
