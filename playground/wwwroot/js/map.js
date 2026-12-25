@@ -388,12 +388,109 @@ export function drawPolygon(flatLatLngs) {
     }).addTo(g);
 }
 
+// Sample points for Radius mode: items = [{ lat, lng, color, radius, opacity, fillOpacity, strokeColor }]
+export function drawPoints(name, items) {
+    const g = group(name);
+    g.clearLayers();
+    for (const it of items) {
+        const make = ln => {
+            L.circleMarker([clampLat(it.lat), ln], {
+                renderer: canvasRenderer,
+                radius: it.radius ?? 4.5,
+                color: it.strokeColor || '#07121a',
+                weight: 1.2,
+                opacity: it.opacity ?? 0.9,
+                fillColor: it.color,
+                fillOpacity: it.fillOpacity ?? 0.92,
+                interactive: false,
+            }).addTo(g);
+        };
+        make(it.lng);
+        if (it.lng < -150) make(it.lng + 360);
+        if (it.lng > 150) make(it.lng - 360);
+    }
+}
+
+// Zones layer for ZoneIndex<string> mode.
+// zones = [{ rings: [[lat,lng,...], ...], color, matched, label }]
+export function drawZones(zones) {
+    const g = group('zones');
+    g.clearLayers();
+
+    for (const z of zones) {
+        if (!z.rings || z.rings.length === 0) continue;
+
+        let minLng = Infinity, maxLng = -Infinity;
+        const baseRings = z.rings.map(flat => {
+            const pts = [];
+            for (let i = 0; i < flat.length; i += 2) {
+                const lng = flat[i + 1];
+                if (lng < minLng) minLng = lng;
+                if (lng > maxLng) maxLng = lng;
+                pts.push([clampLat(flat[i]), lng]);
+            }
+            return pts;
+        });
+
+        const style = {
+            renderer: svgRenderer,
+            color: z.color || '#22d3ee',
+            weight: z.matched ? 3.2 : 1.5,
+            opacity: z.matched ? 1.0 : 0.65,
+            fillColor: z.color || '#22d3ee',
+            fillOpacity: z.matched ? 0.34 : 0.09,
+            dashArray: z.matched ? null : '5 4',
+            interactive: false,
+        };
+
+        const addCopy = shift => {
+            const rings = shift === 0
+                ? baseRings
+                : baseRings.map(r => r.map(([la, ln]) => [la, ln + shift]));
+            const poly = L.polygon(rings, style).addTo(g);
+            if (z.label) {
+                const c = poly.getBounds().getCenter();
+                const cls = z.matched ? 'zone-lbl hit' : 'zone-lbl';
+                const icon = L.divIcon({
+                    className: 'geo-label',
+                    html: `<span class="${cls}">${escapeHtml(z.label)}</span>`,
+                    iconSize: [0, 0],
+                });
+                L.marker([clampLat(c.lat), c.lng], { icon, interactive: false, keyboard: false }).addTo(g);
+            }
+        };
+
+        addCopy(0);
+        if (minLng < -150) addCopy(360);
+        if (maxLng > 150) addCopy(-360);
+    }
+}
+
+export function drawTestPin(lat, lng, matched) {
+    const g = group('testpin');
+    g.clearLayers();
+    const cls = matched ? 'zone-pin hit' : 'zone-pin miss';
+    const make = ln => {
+        L.marker([clampLat(lat), ln], {
+            icon: L.divIcon({ className: 'geo-label', html: `<div class="${cls}"></div>`, iconSize: [0, 0] }),
+            interactive: false, keyboard: false,
+        }).addTo(g);
+    };
+    make(lng);
+    if (lng < -150) make(lng + 360);
+    if (lng > 150) make(lng - 360);
+}
+
+function escapeHtml(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 export function clearLayer(name) {
     if (layers[name]) layers[name].clearLayers();
 }
 
 export function clearShapes() {
-    for (const n of ['cells', 'selection', 'neighbors', 'children', 'zcurve', 'circle', 'nine', 'polygon', 'ghost']) {
+    for (const n of ['cells', 'selection', 'neighbors', 'children', 'zcurve', 'circle', 'nine', 'polygon', 'ghost', 'points', 'zones', 'testpin']) {
         clearLayer(n);
     }
 }

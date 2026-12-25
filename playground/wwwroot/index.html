@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Geohash Playground · geohash-dotnet</title>
-    <meta name="description" content="Interactive geohash playground — encode, explore neighbors, cover circles and polygons with cells, compress coverings. The geohash-dotnet library running live in your browser via .NET WebAssembly." />
+    <meta name="description" content="Interactive geohash &amp; geofencing playground — encode, explore neighbors, cover circles and polygons, compress coverings, and run exact ZoneIndex point-in-polygon lookups. The geohash-dotnet library running live in your browser via .NET WebAssembly." />
     <meta property="og:title" content="Geohash Playground · geohash-dotnet" />
     <meta property="og:description" content="Click the planet, watch it turn into geohash cells. The full .NET library running in your browser — no server." />
     <meta property="og:type" content="website" />
@@ -48,6 +48,34 @@
             <div class="boot-bar"><div class="boot-bar-fill"></div></div>
         </div>
     </div>
+
+    <noscript>
+        <style>#app{display:none!important;} html,body{overflow:auto!important;}</style>
+        <main style="max-width:720px;margin:48px auto;padding:0 20px;font-family:system-ui,-apple-system,sans-serif;line-height:1.6;color:#e7ecf3;">
+            <h1>geohash-dotnet v4 — Interactive Playground</h1>
+            <p>
+                This interactive map playground runs <strong>geohash-dotnet</strong> in your browser via .NET WebAssembly,
+                so JavaScript must be enabled to use the map.
+            </p>
+            <p><strong>Install:</strong> <code>dotnet add package geohash-dotnet</code> (zero dependencies, <code>netstandard2.1</code>)</p>
+            <h2>What geohash-dotnet provides</h2>
+            <ul>
+                <li><strong><code>ZoneIndex&lt;TKey&gt;</code> &amp; <code>GeoPolygon</code></strong> — exact in-memory point-in-polygon geofencing supporting holes, overlaps, multi-polygons, date-line crossings, and poles.</li>
+                <li><strong><code>RadiusHasher</code></strong> — covers a circle with geohash cells (<code>Intersects</code> or <code>Contains</code>) plus exact point-to-point distance via <code>GetDistanceMeters</code>.</li>
+                <li><strong><code>PolygonHasher</code></strong> — covers any valid <code>GeoPolygon</code> with geohash cells across the date line and poles.</li>
+                <li><strong><code>Geohasher</code></strong> — encode, decode, bounding boxes, neighbors, parent, and 32 subhashes (precisions 1–12).</li>
+                <li><strong><code>GeohashCompressor</code></strong> — prunes redundancies and merges complete 32-sibling groups into mixed-precision prefix sets.</li>
+            </ul>
+            <h2>Documentation &amp; machine-readable links</h2>
+            <ul>
+                <li><a href="llms.txt" style="color:#22d3ee;">llms.txt</a> — concise summary for AI coding agents</li>
+                <li><a href="llms-full.txt" style="color:#22d3ee;">llms-full.txt</a> — full API reference and recipes</li>
+                <li><a href="https://github.com/postlagerkarte/geohash-dotnet#readme" style="color:#22d3ee;">README on GitHub</a></li>
+                <li><a href="https://github.com/postlagerkarte/geohash-dotnet/blob/master/skills/geohash-dotnet/references/api.md" style="color:#22d3ee;">Complete API Reference (api.md)</a></li>
+                <li><a href="https://www.nuget.org/packages/geohash-dotnet" style="color:#22d3ee;">NuGet package</a></li>
+            </ul>
+        </main>
+    </noscript>
 
     <div id="blazor-error-ui">
         Something went sideways.

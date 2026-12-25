@@ -28,6 +28,7 @@
             <button class="mode-btn @(_mode == PlayMode.Explore ? "active" : null)" @onclick="() => SetMode(PlayMode.Explore)">🔍 Explore</button>
             <button class="mode-btn @(_mode == PlayMode.Radius ? "active" : null)" @onclick="() => SetMode(PlayMode.Radius)">📡 Radius</button>
             <button class="mode-btn @(_mode == PlayMode.Polygon ? "active" : null)" @onclick="() => SetMode(PlayMode.Polygon)">⬡ Polygon</button>
+            <button class="mode-btn @(_mode == PlayMode.Zones ? "active" : null)" @onclick="() => SetMode(PlayMode.Zones)">📍 Zones</button>
         </div>
 
         <div class="topbar-spacer"></div>
@@ -143,6 +144,25 @@
                 </div>
 
                 <div class="ctl-section">
+                    <div class="switch-row">
+                        <span id="sample-label">Show sample places<small>see candidate filter + exact distance check</small></span>
+                        <button type="button" role="switch" aria-checked="@(_showSamplePlaces ? "true" : "false")" aria-labelledby="sample-label"
+                                class="switch @(_showSamplePlaces ? "on" : null)" @onclick="ToggleSamplePlaces"></button>
+                    </div>
+                    @if (_showSamplePlaces && _radiusCenter is not null && _sampleTotal > 0)
+                    {
+                        <p class="hint" role="status">
+                            <b>@_sampleInCount</b> in circle · <b>@_sampleFilteredCount</b> dropped by distance check · <b>@_sampleSkippedCount</b> skipped by index
+                        </p>
+                        <div class="sample-key">
+                            <span><i class="in"></i>in circle</span>
+                            <span><i class="out"></i>dropped by distance</span>
+                            <span><i class="skip"></i>skipped by index</span>
+                        </div>
+                    }
+                </div>
+
+                <div class="ctl-section">
                     <div class="ctl-label"><span>Try</span></div>
                     <div class="chips">
                         <button class="chip" @onclick='() => GoRadius(48.85660, 2.35220, 1500)'>🥐 Cafés near Paris</button>
@@ -154,7 +174,7 @@
 
                 <p class="hint">@(_radiusCenter is null ? "Click the map to drop a center — then drag the slider." : "Drag the slider, or click to move the center.")</p>
             }
-            else
+            else if (_mode == PlayMode.Polygon)
             {
                 <div class="ctl-section">
                     <div class="ctl-label"><span>Shape</span></div>
@@ -215,6 +235,103 @@
                         <p class="hint"><b>@PlaygroundGeo.Num(_cellCount)</b> cells → <b>@PlaygroundGeo.Num(_compressedCount)</b> cells, same area. Colors show the mixed precisions.</p>
                     }
                 </div>
+            }
+            else
+            {
+                <div class="ctl-section">
+                    <div class="ctl-label"><span>Presets</span></div>
+                    <div class="chips">
+                        <button class="chip" @onclick='() => LoadZonePresetAsync("london")'>🇬🇧 London zones</button>
+                        <button class="chip" @onclick='() => LoadZonePresetAsync("fiji")'>🏝 Pacific · date line</button>
+                    </div>
+                    <p class="hint" style="margin-top:6px">Click anywhere on the map to test <b>ZoneIndex.Find(lat, lng)</b>.</p>
+                </div>
+
+                @if (_zoneTestPoint is not null)
+                {
+                    <div class="ctl-section">
+                        <div class="ctl-label">
+                            <span>Last lookup</span>
+                            <span class="ctl-value">@PlaygroundGeo.Duration(_zoneLookupMs)</span>
+                        </div>
+                        <div class="zone-match-box @(_zoneMatches.Count > 0 ? "hit" : null)">
+                            @if (_zoneMatches.Count > 0)
+                            {
+                                <div>Matched <b>@_zoneMatches.Count</b> @(_zoneMatches.Count == 1 ? "zone" : "zones"):</div>
+                                <div class="zone-match-pills">
+                                    @foreach (var name in _zoneMatches)
+                                    {
+                                        <span class="zone-pill">@name</span>
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <div>No zone matched at @FormatLatLng(_zoneTestPoint.Value.Lat, _zoneTestPoint.Value.Lng)</div>
+                            }
+                        </div>
+                        @if (_zoneQuickTests.Length > 0)
+                        {
+                            <div style="height:7px"></div>
+                            <div class="chips">
+                                @foreach (var qt in _zoneQuickTests)
+                                {
+                                    var t = qt;
+                                    <button class="chip" @onclick="() => TestZonePointAsync(t.Lat, t.Lng)">@t.Label</button>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+
+                <div class="ctl-section">
+                    <div class="ctl-label"><span>Add a zone</span></div>
+                    @if (!_drawing)
+                    {
+                        <input class="zone-input" type="text" placeholder="Zone name (optional)" @bind="_zoneNameInput" />
+                        <div class="btn-row" style="margin-bottom:10px">
+                            <button class="btn" @onclick="StartZoneDraw">✏️ Draw on map</button>
+                        </div>
+                        <label class="ctl-label" style="margin-bottom:4px">
+                            <span>Paste GeoJSON</span>
+                            <span class="ctl-value" style="font-size:10.5px">[lng, lat] → swapped</span>
+                        </label>
+                        <textarea class="zone-textarea" placeholder='{"type":"Polygon","coordinates":[[[-0.02,51.49],[0.01,51.49],[0.01,51.51],[-0.02,51.51],[-0.02,51.49]]]}' @bind="_zoneGeoJsonInput"></textarea>
+                        <button class="btn ghost" @onclick="AddZoneFromGeoJsonAsync">Add GeoJSON zone</button>
+                    }
+                    else
+                    {
+                        <p class="hint" style="margin-bottom:8px">Click to add vertices (<b>@_drawVertexCount</b> so far) — double-click or hit Finish. <b>Esc</b> cancels.</p>
+                        <div class="btn-row">
+                            <button class="btn" disabled="@(_drawVertexCount < 3)" @onclick="FinishDraw">Finish</button>
+                            <button class="btn ghost" @onclick="CancelDraw">Cancel</button>
+                        </div>
+                    }
+                </div>
+
+                @if (_zones.Count > 0)
+                {
+                    <div class="ctl-section">
+                        <div class="ctl-label"><span>Index (@_zones.Count @(_zones.Count == 1 ? "polygon" : "polygons"))</span></div>
+                        <div class="zone-list">
+                            @for (var i = 0; i < _zones.Count; i++)
+                            {
+                                var idx = i;
+                                var z = _zones[i];
+                                bool isHit = _zoneMatches.Contains(z.Key);
+                                <div class="zone-item @(isHit ? "matched" : null)">
+                                    <span class="zone-swatch" style="background:@z.Color"></span>
+                                    <span class="zone-item-name" title="@z.Key">@z.Key</span>
+                                    @if (z.Spec.Holes.Count > 0)
+                                    {
+                                        <span class="zone-item-tag">hole</span>
+                                    }
+                                    <button class="zone-remove" title="Remove zone" @onclick="() => RemoveZoneAsync(idx)">×</button>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
             }
         </div>
     </div>
@@ -318,7 +435,7 @@
 </div>
 
 @code {
-    private enum PlayMode { Explore, Radius, Polygon }
+    private enum PlayMode { Explore, Radius, Polygon, Zones }
 
     private static readonly Geohasher Hasher = new();
     private static readonly RadiusHasher Radius = new();
@@ -357,6 +474,8 @@
     private bool _compareNine;
     private double? _nineMissedShare;            // of the circle's area, 0 to 1
     private int _notInNineCount;
+    private bool _showSamplePlaces;
+    private int _sampleTotal, _sampleInCount, _sampleFilteredCount, _sampleSkippedCount;
 
     // polygon
     private bool _drawing;
@@ -367,6 +486,17 @@
     private GeohashInclusionCriteria _polyCriteria = GeohashInclusionCriteria.Intersects;
     private bool _compress;
     private List<(double Lat, double Lng)>? _polyPoints;
+
+    // zones (ZoneIndex<string>)
+    private string _zonePresetId = "london";
+    private List<PlaygroundGeo.ZoneEntry> _zones = [];
+    private ZoneIndex<string>? _zoneIndex;
+    private (double Lat, double Lng)? _zoneTestPoint;
+    private IReadOnlyList<string> _zoneMatches = Array.Empty<string>();
+    private double _zoneLookupMs;
+    private string _zoneGeoJsonInput = "";
+    private string _zoneNameInput = "";
+    private (string Label, double Lat, double Lng)[] _zoneQuickTests = [];
 
     // results
     private long _cellCount;
@@ -404,9 +534,9 @@
             "<b>u33db2m</b> is <b>u33db2</b>. No math required.")),
 
         new("Prefixes are the superpower", new MarkupString(
-            "All 32 cells inside <b>u33db2</b> start with <b>u33db2</b>. So <i>“is it nearby?”</i> becomes " +
-            "<i>“does it share my prefix?”</i> — a plain indexed string comparison that <em>any</em> " +
-            "database can answer. This is the whole reason geohashes exist.")),
+            "All 32 cells inside <b>u33db2</b> start with <b>u33db2</b>. Containment and hierarchy become " +
+            "simple prefix checks any database can index — though two points on opposite sides of a border " +
+            "can still sit right next to each other (next step!).")),
 
         new("The fine print", new MarkupString(
             "Two points can be meters apart across a cell edge and share <em>no</em> prefix — that's why " +
@@ -414,14 +544,19 @@
             "sort along. Mostly local… with the occasional planet-sized jump.")),
 
         new("Real use: “cafés within 1.5 km”", new MarkupString(
-            "<b>RadiusHasher</b> covers the circle with cells. Then, on plain SQL, Redis or DynamoDB: " +
-            "<code>WHERE geohash IN (@cells)</code> → rank the few survivors by exact distance. " +
+            "<b>RadiusHasher</b> covers the circle with cells at your stored column's fixed precision. " +
+            "Query <code>WHERE geohash IN (@cells)</code>, then filter the survivors by exact point-to-point distance. " +
             "Proximity search with <em>no PostGIS, no extensions</em>.")),
 
-        new("Real use: zones & geofences", new MarkupString(
-            "Cover any shape — then <b>compress</b>: thousands of cells collapse into a minimal " +
-            "mixed-precision set (the colors are the different precisions). Store it once; every GPS ping " +
-            "becomes an <em>O(1) set lookup</em>: inside the zone, or not.")),
+        new("Real use: exact zones & geofences", new MarkupString(
+            "For delivery zones and geofences in memory, skip geohashes and use <b>ZoneIndex&lt;TKey&gt;</b>. " +
+            "Exact point-in-polygon lookups with holes, overlaps, multi-polygons, and date-line crossings — " +
+            "zero dependencies, usually <em>under a microsecond</em>.")),
+
+        new("Polygon covering & compression", new MarkupString(
+            "When you need to store a shape in a database or cache, <b>PolygonHasher</b> covers it with cells " +
+            "and <b>GeohashCompressor</b> merges 32 siblings into their parent (colors show mixed precisions). " +
+            "Check membership with a short <em>prefix loop</em> — not plain equality.")),
 
         new("Your turn", new MarkupString(
             "Everything you just watched was computed <em>in this tab</em> by the actual NuGet package — " +
@@ -495,13 +630,21 @@
                     await Js("fitBounds", parent.MinLat, parent.MinLng, parent.MaxLat, parent.MaxLng, 16);
                     break;
 
-                case 4: // radius use case
+                case 4: // radius use case (fixed column precision)
                     _compareNine = false;
                     await SetModeAsync(PlayMode.Radius, fromUser: false);
-                    await GoRadius(48.85660, 2.35220, 1500);
+                    await GoRadius(48.85660, 2.35220, 1500, precision: 6);
                     break;
 
-                case 5: // polygon + compress use case
+                case 5: // exact ZoneIndex geofencing (overlap + hole exclusion)
+                    await SetModeAsync(PlayMode.Zones, fromUser: false);
+                    await LoadZonePresetAsync("london", fit: true);
+                    await Task.Delay(2000, cts.Token);
+                    if (cts.Token.IsCancellationRequested) return;
+                    await TestZonePointAsync(51.477, 0.002); // Greenwich Park — inside hole!
+                    break;
+
+                case 6: // polygon + compress use case
                     await SetModeAsync(PlayMode.Polygon, fromUser: false);
                     _compress = false;
                     await GoHeart();
@@ -511,7 +654,7 @@
                     await ComputePolygonAsync(fit: false);
                     break;
 
-                case 6: // finale — leave the compressed heart on screen
+                case 7: // finale — leave the compressed heart on screen
                     break;
             }
         }
@@ -587,6 +730,9 @@
                 _radiusCenter = (lat, lng);
                 await ComputeRadiusAsync(fit: false);
                 break;
+            case PlayMode.Zones:
+                await TestZonePointAsync(lat, lng);
+                break;
         }
         StateHasChanged();
     }
@@ -594,7 +740,7 @@
     [JSInvokable]
     public HoverInfo? OnHover(double lat, double lng)
     {
-        if (_busy) return null;
+        if (_busy || _mode == PlayMode.Zones) return null;
         int p = _mode switch
         {
             PlayMode.Explore => _explorePrecision,
@@ -642,6 +788,14 @@
         for (int i = 0; i + 1 < flatLatLngs.Length; i += 2)
             pts.Add((flatLatLngs[i], flatLatLngs[i + 1]));
         pts.Add(pts[0]);
+
+        if (_mode == PlayMode.Zones)
+        {
+            await AddDrawnZoneAsync(pts);
+            StateHasChanged();
+            return;
+        }
+
         _polyPoints = pts;
         await DrawActivePolygonAsync();
         await ComputePolygonAsync(fit: false);
@@ -821,6 +975,18 @@
 
     private async Task ToggleCompareNine() { _compareNine = !_compareNine; await ComputeRadiusAsync(fit: false); }
 
+    private async Task ToggleSamplePlaces()
+    {
+        _showSamplePlaces = !_showSamplePlaces;
+        if (!_showSamplePlaces)
+        {
+            _sampleTotal = _sampleInCount = _sampleFilteredCount = _sampleSkippedCount = 0;
+            await Js("clearLayer", "points");
+            return;
+        }
+        await ComputeRadiusAsync(fit: false);
+    }
+
     // Precision 5 is what the usual cell size tables suggest for 5 km. Auto would make the shortcut look worse than it is.
     private async Task GoNineCells()
     {
@@ -889,6 +1055,37 @@
                 });
             }
             await Js("drawCircle", lat, lng, _radiusMeters);
+
+            if (_showSamplePlaces)
+            {
+                var samples = PlaygroundGeo.GenerateSamplePlaces(lat, lng, _radiusMeters, p, cells);
+                _sampleTotal = samples.Count;
+                _sampleInCount = samples.Count(x => x.State == PlaygroundGeo.SamplePlaceState.Inside);
+                _sampleFilteredCount = samples.Count(x => x.State == PlaygroundGeo.SamplePlaceState.FilteredOut);
+                _sampleSkippedCount = samples.Count(x => x.State == PlaygroundGeo.SamplePlaceState.Skipped);
+
+                var pointItems = samples.Select(x => new
+                {
+                    lat = x.Lat,
+                    lng = x.Lng,
+                    color = x.State switch
+                    {
+                        PlaygroundGeo.SamplePlaceState.Inside => "#34d399",
+                        PlaygroundGeo.SamplePlaceState.FilteredOut => "#fbbf24",
+                        _ => "#64748b",
+                    },
+                    strokeColor = x.State == PlaygroundGeo.SamplePlaceState.Skipped ? "#1e293b" : "#07121a",
+                    radius = x.State == PlaygroundGeo.SamplePlaceState.Skipped ? 3.8 : 5.0,
+                    opacity = x.State == PlaygroundGeo.SamplePlaceState.Skipped ? 0.65 : 0.95,
+                    fillOpacity = x.State == PlaygroundGeo.SamplePlaceState.Skipped ? 0.6 : 0.92,
+                }).ToArray();
+                await Js("drawPoints", "points", (object)pointItems);
+            }
+            else
+            {
+                _sampleTotal = _sampleInCount = _sampleFilteredCount = _sampleSkippedCount = 0;
+                await Js("clearLayer", "points");
+            }
 
             if (fit && bounds.Length >= 4)
             {
@@ -1120,6 +1317,160 @@
         await SaveUrlAsync(urlTag);
     }
 
+    // ── Zones (ZoneIndex<string>) ───────────────────────────────
+
+    private async Task StartZoneDraw()
+    {
+        _drawing = true;
+        _drawVertexCount = 0;
+        await Js("startDraw");
+    }
+
+    private async Task LoadZonePresetAsync(string id, bool fit = true)
+    {
+        var preset = PlaygroundGeo.GetZonePreset(id);
+        _zonePresetId = preset.Id;
+        _zones = preset.Zones;
+        _zoneQuickTests = preset.QuickTests;
+        _zoneTestPoint = preset.DefaultTestPoint;
+        RebuildZoneIndex();
+        RunZoneLookup();
+        await DrawZonesAsync(fit);
+        RefreshStats();
+        RefreshSnippet();
+        await SaveUrlAsync();
+    }
+
+    private void RebuildZoneIndex()
+    {
+        _zoneIndex = _zones.Count == 0
+            ? null
+            : new ZoneIndex<string>(_zones.Select(z => (z.Key, z.Polygon)));
+    }
+
+    private void RunZoneLookup()
+    {
+        if (_zoneIndex is null || _zoneTestPoint is null)
+        {
+            _zoneMatches = Array.Empty<string>();
+            _zoneLookupMs = 0;
+            return;
+        }
+
+        var (lat, lng) = _zoneTestPoint.Value;
+        var sw = Stopwatch.StartNew();
+        _zoneMatches = _zoneIndex.Find(lat, lng);
+        sw.Stop();
+        _zoneLookupMs = sw.Elapsed.TotalMilliseconds;
+    }
+
+    private async Task TestZonePointAsync(double lat, double lng)
+    {
+        _zoneTestPoint = (lat, lng);
+        RunZoneLookup();
+        await DrawZonesAsync(fit: false);
+        RefreshStats();
+        RefreshSnippet();
+    }
+
+    private async Task AddDrawnZoneAsync(List<(double Lat, double Lng)> pts)
+    {
+        var spec = new PlaygroundGeo.ZonePolygonSpec(pts, []);
+        string key = string.IsNullOrWhiteSpace(_zoneNameInput) ? $"Zone {_zones.Count + 1}" : _zoneNameInput.Trim();
+        string color = PlaygroundGeo.ZoneColors[_zones.Count % PlaygroundGeo.ZoneColors.Length];
+        try
+        {
+            var entry = PlaygroundGeo.MakeZone(key, color, spec);
+            _zones.Add(entry);
+            _zonePresetId = "custom";
+            _zoneNameInput = "";
+            RebuildZoneIndex();
+            RunZoneLookup();
+            await DrawZonesAsync(fit: false);
+            RefreshStats();
+            RefreshSnippet();
+            await SaveUrlAsync();
+        }
+        catch (ArgumentException ex)
+        {
+            ShowToast($"Invalid polygon: <b>{System.Net.WebUtility.HtmlEncode(ex.Message)}</b>");
+        }
+    }
+
+    private async Task AddZoneFromGeoJsonAsync()
+    {
+        try
+        {
+            var specs = PlaygroundGeo.ParseGeoJson(_zoneGeoJsonInput);
+            string key = string.IsNullOrWhiteSpace(_zoneNameInput) ? $"GeoJSON {_zones.Count + 1}" : _zoneNameInput.Trim();
+            string color = PlaygroundGeo.ZoneColors[_zones.Count % PlaygroundGeo.ZoneColors.Length];
+
+            var newEntries = new List<PlaygroundGeo.ZoneEntry>(specs.Count);
+            foreach (var spec in specs)
+                newEntries.Add(PlaygroundGeo.MakeZone(key, color, spec));
+
+            _zones.AddRange(newEntries);
+            _zonePresetId = "custom";
+            _zoneGeoJsonInput = "";
+            _zoneNameInput = "";
+            RebuildZoneIndex();
+            RunZoneLookup();
+            await DrawZonesAsync(fit: false);
+
+            var addedPts = newEntries.SelectMany(e => e.Spec.Exterior).ToList();
+            double s = addedPts.Min(p => p.Lat), n = addedPts.Max(p => p.Lat);
+            double w = addedPts.Min(p => p.Lng), e2 = addedPts.Max(p => p.Lng);
+            await Js("fitBounds", s, w, n, e2);
+
+            RefreshStats();
+            RefreshSnippet();
+            await SaveUrlAsync();
+            ShowToast($"Added <b>{System.Net.WebUtility.HtmlEncode(key)}</b> ({newEntries.Count} {(newEntries.Count == 1 ? "polygon" : "polygons")}).", info: true);
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or ArgumentException or FormatException or InvalidOperationException)
+        {
+            ShowToast($"Could not add GeoJSON: <b>{System.Net.WebUtility.HtmlEncode(ex.Message)}</b>");
+        }
+    }
+
+    private async Task RemoveZoneAsync(int index)
+    {
+        if (index < 0 || index >= _zones.Count) return;
+        _zones.RemoveAt(index);
+        _zonePresetId = "custom";
+        RebuildZoneIndex();
+        RunZoneLookup();
+        await DrawZonesAsync(fit: false);
+        RefreshStats();
+        RefreshSnippet();
+        await SaveUrlAsync();
+    }
+
+    private async Task DrawZonesAsync(bool fit)
+    {
+        var matchedSet = new HashSet<string>(_zoneMatches, StringComparer.Ordinal);
+        var payload = _zones.Select(z =>
+        {
+            var rings = new List<double[]> { z.Spec.Exterior.SelectMany(p => new[] { p.Lat, p.Lng }).ToArray() };
+            foreach (var hole in z.Spec.Holes)
+                rings.Add(hole.SelectMany(p => new[] { p.Lat, p.Lng }).ToArray());
+            return new { rings, color = z.Color, matched = matchedSet.Contains(z.Key), label = z.Key };
+        }).ToArray();
+
+        await Js("drawZones", (object)payload);
+
+        if (_zoneTestPoint is (double tlat, double tlng))
+            await Js("drawTestPin", tlat, tlng, _zoneMatches.Count > 0);
+        else
+            await Js("clearLayer", "testpin");
+
+        if (fit && _zones.Count > 0)
+        {
+            var allPts = _zones.SelectMany(z => z.Spec.Exterior).ToList();
+            await Js("fitBounds", allPts.Min(p => p.Lat), allPts.Min(p => p.Lng), allPts.Max(p => p.Lat), allPts.Max(p => p.Lng), 13);
+        }
+    }
+
     // ── Shared plumbing ─────────────────────────────────────────
 
     /// <summary>Bounding boxes for hashes, shifted onto the world copy near <paramref name="anchorLng"/>.</summary>
@@ -1193,6 +1544,11 @@
             await Js("clearLayer", "grid");
             if (mode == PlayMode.Radius && _radiusCenter is not null) await ComputeRadiusAsync(fit: false);
             if (mode == PlayMode.Polygon && _polyPoints is not null) { await DrawActivePolygonAsync(); await ComputePolygonAsync(fit: false); }
+            if (mode == PlayMode.Zones)
+            {
+                if (_zones.Count == 0) await LoadZonePresetAsync("london", fit: true);
+                else await DrawZonesAsync(fit: false);
+            }
         }
 
         RefreshStats();
@@ -1261,6 +1617,12 @@
                     ? (PlaygroundGeo.Num(_compressedCount), $"compressed · {((double)_cellCount / _compressedCount).ToString("0.#", CultureInfo.InvariantCulture)}×")
                     : ($"p{_polyEffectivePrecision}", "precision");
                 break;
+            case PlayMode.Zones:
+                int uniqueKeys = _zones.Select(z => z.Key).Distinct(StringComparer.Ordinal).Count();
+                _stat1 = (_zones.Count == 0 ? "0" : PlaygroundGeo.Num(_zones.Count), uniqueKeys == _zones.Count ? "zones" : $"polys · {uniqueKeys} keys");
+                _stat2 = (_zoneTestPoint is null ? "—" : PlaygroundGeo.Num(_zoneMatches.Count), "matched");
+                _stat3 = (_zoneTestPoint is null ? "—" : PlaygroundGeo.Duration(_zoneLookupMs), "lookup");
+                break;
         }
     }
 
@@ -1272,6 +1634,7 @@
             case PlayMode.Explore: BuildExploreSnippet(sb); break;
             case PlayMode.Radius: BuildRadiusSnippet(sb); break;
             case PlayMode.Polygon: BuildPolygonSnippet(sb); break;
+            case PlayMode.Zones: BuildZonesSnippet(sb); break;
         }
         _snippetPlain = sb.ToString();
         _snippetHtml = CSharpHighlighter.Highlight(_snippetPlain);
@@ -1341,16 +1704,16 @@
         }
         else
         {
+            sb.AppendLine($"const int P = {_radiusEffectivePrecision};");
             sb.AppendLine("var cells = radiusHasher.GetHashes(");
             sb.AppendLine($"    {Fmt(lat)}, {Fmt(lng)},");
-            sb.AppendLine($"    radiusMeters: {FmtR(_radiusMeters)}, geohashPrecision: {_radiusEffectivePrecision}{criteria});");
+            sb.AppendLine($"    radiusMeters: {FmtR(_radiusMeters)}, geohashPrecision: P{criteria});");
         }
 
         if (_cellCount > 0)
         {
             sb.AppendLine($"// → {PlaygroundGeo.Num(_cellCount)} cells · {PlaygroundGeo.Duration(_elapsedMs)} (in-browser wasm)");
             sb.AppendLine();
-            string a = Hasher.Encode(lat, lng, _radiusEffectivePrecision);
             if (_compareNine && _nineMissedShare is double missed)
             {
                 sb.AppendLine("// the 9-cell shortcut, for comparison:");
@@ -1361,10 +1724,19 @@
                 sb.AppendLine($"// → {PlaygroundGeo.Num(_notInNineCount)} cells · misses {PlaygroundGeo.Share(missed)} of the circle");
                 sb.AppendLine();
             }
-            sb.AppendLine($"double m = RadiusHasher.GetDistanceMeters(\"{a}\", cells.First());");
+            sb.AppendLine("// Exact point-to-point distance filter on candidates:");
+            sb.AppendLine($"bool inside = RadiusHasher.GetDistanceMeters({Fmt(lat)}, {Fmt(lng)}, placeLat, placeLng) <= {FmtR(_radiusMeters)};");
             sb.AppendLine();
-            sb.AppendLine("// proximity search on any plain database:");
-            sb.AppendLine($"// WHERE geohash{_radiusEffectivePrecision} IN (@cells) — then rank by exact distance");
+            if (_radiusAutoPrecision)
+            {
+                sb.AppendLine("// Auto precision is great in memory. For a DB column, fix one constant P");
+                sb.AppendLine("// (matching your stored column length) — never call GetPrecisionForRadius per query!");
+            }
+            else
+            {
+                sb.AppendLine("// proximity search on any plain database:");
+                sb.AppendLine($"// WHERE geohash{_radiusEffectivePrecision} IN (@cells) — then filter by exact point-to-point distance");
+            }
         }
     }
 
@@ -1399,6 +1771,53 @@
             sb.AppendLine("var compressed = new GeohashCompressor().Compress(cells);");
             if (_compressedCount > 0)
                 sb.AppendLine($"// → {PlaygroundGeo.Num(_compressedCount)} cells — same coverage, {((double)_cellCount / _compressedCount).ToString("0.#", CultureInfo.InvariantCulture)}× smaller");
+            sb.AppendLine();
+            sb.AppendLine("// Mixed lengths cannot be matched with equality / SQL IN.");
+            sb.AppendLine("// Check every prefix of a point's hash against the set:");
+            sb.AppendLine("var set = new HashSet<string>(compressed, StringComparer.Ordinal);");
+            sb.AppendLine("bool IsInside(string hash)");
+            sb.AppendLine("{");
+            sb.AppendLine("    for (int n = 1; n <= hash.Length; n++)");
+            sb.AppendLine("        if (set.Contains(hash[..n])) return true;");
+            sb.AppendLine("    return false;");
+            sb.AppendLine("}");
+        }
+    }
+
+    private void BuildZonesSnippet(StringBuilder sb)
+    {
+        sb.AppendLine("var zones = new ZoneIndex<string>(new (string, GeoPolygon)[]");
+        sb.AppendLine("{");
+        foreach (var z in _zones.Take(6))
+        {
+            string escaped = z.Key.Replace("\\", "\\\\").Replace("\"", "\\\"");
+            string args = z.Spec.Holes.Count > 0
+                ? $"new GeoPolygon(ext, holes)"
+                : $"new GeoPolygon(ext)";
+            sb.AppendLine($"    (\"{escaped}\", {args}),");
+        }
+        if (_zones.Count > 6)
+            sb.AppendLine($"    // … {_zones.Count - 6} more polygons");
+        sb.AppendLine("});");
+
+        int uniqueKeys = _zones.Select(z => z.Key).Distinct(StringComparer.Ordinal).Count();
+        if (uniqueKeys != _zones.Count)
+            sb.AppendLine($"// {_zones.Count} polygons, {uniqueKeys} unique keys (multi-polygon deduplication)");
+        sb.AppendLine();
+
+        if (_zoneTestPoint is (double lat, double lng))
+        {
+            double wrappedLng = PlaygroundGeo.WrapLongitude(lng);
+            sb.AppendLine($"IReadOnlyList<string> matches = zones.Find({Fmt(lat)}, {Fmt(wrappedLng)});");
+            string formatted = _zoneMatches.Count == 0
+                ? "[]"
+                : "[" + string.Join(", ", _zoneMatches.Select(m => $"\"{m.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"")) + "]";
+            sb.AppendLine($"// → {formatted}  ·  {PlaygroundGeo.Duration(_zoneLookupMs)} (in-browser wasm)");
+        }
+        else
+        {
+            sb.AppendLine("// Click anywhere on the map to run an exact lookup:");
+            sb.AppendLine("IReadOnlyList<string> matches = zones.Find(lat, lng);");
         }
     }
 
@@ -1413,6 +1832,8 @@
             PlayMode.Radius when _radiusCenter is not null =>
                 $"r/{Fmt(_radiusCenter.Value.Lat)},{Fmt(_radiusCenter.Value.Lng)},{FmtR(_radiusMeters)},{(_radiusAutoPrecision ? "auto" : _radiusEffectivePrecision.ToString(CultureInfo.InvariantCulture))},{(_radiusCriteria == GeohashInclusionCriteria.Contains ? "c" : "i")}{(_compareNine ? ",9" : "")}",
             PlayMode.Polygon when polyTag is not null => $"p/{polyTag}",
+            PlayMode.Zones when _zonePresetId is "london" or "fiji" => $"z/{_zonePresetId}",
+            PlayMode.Zones => "z",
             PlayMode.Radius => "r",
             _ => "p",
         };
@@ -1465,6 +1886,13 @@
                     await Js("setMode", "polygon");
                     if (parts[1] == "heart") await GoHeart();
                     else if (parts[1] == "fiji") await GoFiji();
+                    break;
+
+                case "z":
+                    _mode = PlayMode.Zones;
+                    await Js("clearLayer", "grid");
+                    await Js("setMode", "zones");
+                    await LoadZonePresetAsync(parts.Length == 2 && parts[1] == "fiji" ? "fiji" : "london", fit: true);
                     break;
             }
         }

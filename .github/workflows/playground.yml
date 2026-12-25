@@ -6,6 +6,7 @@ on:
     paths:
       - "playground/**"
       - "src/**"
+      - "skills/**"
       - ".github/workflows/playground.yml"
   workflow_dispatch:
 
@@ -30,6 +31,11 @@ jobs:
 
       - name: Publish playground
         run: dotnet publish playground/Geohash.Playground.csproj -c Release -o publish
+
+      - name: Copy plain-text agent docs (llms.txt)
+        run: |
+          cp skills/geohash-dotnet/SKILL.md publish/wwwroot/llms.txt
+          cp skills/geohash-dotnet/references/api.md publish/wwwroot/llms-full.txt
 
       - name: Rewrite base href for project pages
         run: sed -i 's|<base href="/" />|<base href="/geohash-dotnet/" />|' publish/wwwroot/index.html

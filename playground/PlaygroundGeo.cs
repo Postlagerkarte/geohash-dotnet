@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 
 namespace Geohash.Playground;
 
@@ -151,6 +152,276 @@ public static class PlaygroundGeo
     /// <summary>Longitude in [-180, 180), for points on any copy of the world map.</summary>
     public static double WrapLongitude(double lng) =>
         lng >= -180.0 && lng < 180.0 ? lng : lng - 360.0 * Math.Floor((lng + 180.0) / 360.0);
+
+    // ── Sample places (Radius mode) ─────────────────────────────
+
+    public enum SamplePlaceState { Inside, FilteredOut, Skipped }
+
+    public sealed record SamplePlace(double Lat, double Lng, SamplePlaceState State);
+
+    /// <summary>
+    /// Deterministically generates ~60 sample points around a circle using a golden-angle spiral
+    /// spanning out to 1.65× the radius, classified against the exact radius and candidate cells.
+    /// </summary>
+    public static List<SamplePlace> GenerateSamplePlaces(
+        double lat, double lng, double radiusMeters, int precision, HashSet<string> candidateCells, int count = 60)
+    {
+        var result = new List<SamplePlace>(count);
+        if (radiusMeters <= 0 || count <= 0) return result;
+
+        const double toRadians = Math.PI / 180.0;
+        double turn = Math.PI * (3.0 - Math.Sqrt(5.0)); // golden angle
+        double sinLat = Math.Sin(lat * toRadians), cosLat = Math.Cos(lat * toRadians);
+        double outerRadius = radiusMeters * 1.65;
+        double sinHalfOuter = Math.Min(1.0, Math.Sin(Math.Min(outerRadius / RadiusHasher.EarthRadiusMeters / 2.0, Math.PI / 2.0)));
+        double wrappedCenterLng = WrapLongitude(lng);
+
+        for (int i = 0; i < count; i++)
+        {
+            double distance = 2.0 * Math.Asin(sinHalfOuter * Math.Sqrt((i + 0.5) / count));
+            var (sinBearing, cosBearing) = Math.SinCos(i * turn);
+            var (sinDistance, cosDistance) = Math.SinCos(distance);
+
+            double sinLat2 = Math.Clamp(sinLat * cosDistance + cosLat * sinDistance * cosBearing, -1.0, 1.0);
+            double lngOffset = Math.Atan2(sinBearing * sinDistance, cosLat * cosDistance - sinLat * sinDistance * cosBearing);
+
+            double plat = Math.Asin(sinLat2) / toRadians;
+            double drawLng = lng + lngOffset / toRadians;
+            double wrappedLng = WrapLongitude(drawLng);
+
+            string cell = Hasher.Encode(plat, wrappedLng, precision);
+            bool inCells = candidateCells.Contains(cell);
+            double distMeters = RadiusHasher.GetDistanceMeters(lat, wrappedCenterLng, plat, wrappedLng);
+
+            var state = !inCells
+                ? SamplePlaceState.Skipped
+                : distMeters <= radiusMeters
+                    ? SamplePlaceState.Inside
+                    : SamplePlaceState.FilteredOut;
+
+            result.Add(new SamplePlace(plat, drawLng, state));
+        }
+
+        return result;
+    }
+
+    // ── Zones (ZoneIndex<string> mode) ──────────────────────────
+
+    public static readonly string[] ZoneColors =
+    [
+        "#22d3ee", "#a78bfa", "#34d399", "#f472b6", "#fbbf24", "#60a5fa",
+    ];
+
+    public sealed record ZonePolygonSpec(
+        List<(double Lat, double Lng)> Exterior,
+        List<List<(double Lat, double Lng)>> Holes);
+
+    public sealed record ZoneEntry(
+        string Key,
+        string Color,
+        ZonePolygonSpec Spec,
+        GeoPolygon Polygon);
+
+    public sealed record ZonePreset(
+        string Id,
+        string Name,
+        List<ZoneEntry> Zones,
+        (double Lat, double Lng) DefaultTestPoint,
+        (string Label, double Lat, double Lng)[] QuickTests);
+
+    /// <summary>Converts continuous map coordinates into a validated <see cref="GeoPolygon"/>.</summary>
+    public static GeoPolygon ToGeoPolygon(ZonePolygonSpec spec)
+    {
+        var ext = spec.Exterior.Select(p => new GeoPoint(p.Lat, WrapLongitude(p.Lng))).ToList();
+        var holes = spec.Holes.Count == 0
+            ? null
+            : spec.Holes.Select(h => (IEnumerable<GeoPoint>)h.Select(p => new GeoPoint(p.Lat, WrapLongitude(p.Lng))).ToList()).ToList();
+        return new GeoPolygon(ext, holes);
+    }
+
+    public static ZoneEntry MakeZone(string key, string color, ZonePolygonSpec spec) =>
+        new(key, color, spec, ToGeoPolygon(spec));
+
+    public static ZonePreset GetZonePreset(string id) => id switch
+    {
+        "fiji" => FijiZones(),
+        _ => LondonZones(),
+    };
+
+    private static ZonePreset LondonZones()
+    {
+        var centralExterior = new List<(double Lat, double Lng)>
+        {
+            (51.512, -0.040), (51.512, 0.025), (51.462, 0.025), (51.462, -0.040), (51.512, -0.040),
+        };
+        var greenwichParkHole = new List<(double Lat, double Lng)>
+        {
+            (51.483, -0.006), (51.483, 0.011), (51.470, 0.011), (51.470, -0.006), (51.483, -0.006),
+        };
+        var greenwichLocal = new List<(double Lat, double Lng)>
+        {
+            (51.490, -0.020), (51.490, 0.042), (51.454, 0.042), (51.454, -0.020), (51.490, -0.020),
+        };
+        // Two disjoint polygons sharing the same key "Express" (multi-polygon zone).
+        var expressWest = new List<(double Lat, double Lng)>
+        {
+            (51.518, -0.032), (51.518, 0.002), (51.495, 0.002), (51.495, -0.032), (51.518, -0.032),
+        };
+        var expressEast = new List<(double Lat, double Lng)>
+        {
+            (51.516, 0.008), (51.516, 0.044), (51.492, 0.044), (51.492, 0.008), (51.516, 0.008),
+        };
+
+        var zones = new List<ZoneEntry>
+        {
+            MakeZone("Central Docklands", "#22d3ee", new(centralExterior, [greenwichParkHole])),
+            MakeZone("Greenwich Local", "#a78bfa", new(greenwichLocal, [])),
+            MakeZone("Express", "#34d399", new(expressWest, [])),
+            MakeZone("Express", "#34d399", new(expressEast, [])),
+        };
+
+        return new ZonePreset(
+            Id: "london",
+            Name: "London delivery zones",
+            Zones: zones,
+            DefaultTestPoint: (51.487, -0.005),
+            QuickTests:
+            [
+                ("Canary Wharf", 51.505, -0.019),
+                ("Greenwich Park", 51.477, 0.002),
+                ("Royal Docks", 51.504, 0.020),
+                ("Outside", 51.525, -0.010),
+            ]);
+    }
+
+    private static ZonePreset FijiZones()
+    {
+        var pacificWest = new List<(double Lat, double Lng)>
+        {
+            (-15.4, 176.6), (-15.2, 178.8), (-15.8, 181.2), (-17.4, 181.6),
+            (-19.2, 180.9), (-19.5, 178.4), (-18.6, 176.2), (-16.8, 176.0), (-15.4, 176.6),
+        };
+        var dateLineExpress = new List<(double Lat, double Lng)>
+        {
+            (-16.0, 178.2), (-16.0, 183.0), (-18.8, 183.0), (-18.8, 178.2), (-16.0, 178.2),
+        };
+
+        var zones = new List<ZoneEntry>
+        {
+            MakeZone("Pacific West", "#22d3ee", new(pacificWest, [])),
+            MakeZone("Date Line Express", "#f472b6", new(dateLineExpress, [])),
+        };
+
+        return new ZonePreset(
+            Id: "fiji",
+            Name: "Pacific · date line",
+            Zones: zones,
+            DefaultTestPoint: (-17.2, 180.4),
+            QuickTests:
+            [
+                ("Crosses ±180°", -17.2, 180.4),
+                ("West only", -17.0, 176.8),
+                ("East only", -17.4, 182.2),
+            ]);
+    }
+
+    /// <summary>
+    /// Parses a GeoJSON Polygon, MultiPolygon, or Feature wrapping one.
+    /// GeoJSON coordinates are [lng, lat] and are swapped to (lat, lng) automatically.
+    /// </summary>
+    public static List<ZonePolygonSpec> ParseGeoJson(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            throw new ArgumentException("Paste a GeoJSON Polygon or MultiPolygon first.");
+
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+            throw new ArgumentException("GeoJSON must be a JSON object.");
+
+        if (!root.TryGetProperty("type", out var typeProp) || typeProp.ValueKind != JsonValueKind.String)
+            throw new ArgumentException("Missing string property \"type\".");
+
+        string? type = typeProp.GetString();
+        if (type == "Feature")
+        {
+            if (!root.TryGetProperty("geometry", out root) || root.ValueKind != JsonValueKind.Object)
+                throw new ArgumentException("GeoJSON Feature has no geometry object.");
+            if (!root.TryGetProperty("type", out typeProp) || typeProp.ValueKind != JsonValueKind.String)
+                throw new ArgumentException("GeoJSON geometry is missing \"type\".");
+            type = typeProp.GetString();
+        }
+
+        if (!root.TryGetProperty("coordinates", out var coords) || coords.ValueKind != JsonValueKind.Array)
+            throw new ArgumentException("Missing array property \"coordinates\".");
+
+        var specs = new List<ZonePolygonSpec>();
+        switch (type)
+        {
+            case "Polygon":
+                specs.Add(ReadGeoJsonPolygon(coords));
+                break;
+            case "MultiPolygon":
+                foreach (var poly in coords.EnumerateArray())
+                    specs.Add(ReadGeoJsonPolygon(poly));
+                if (specs.Count == 0)
+                    throw new ArgumentException("MultiPolygon contains no polygons.");
+                break;
+            default:
+                throw new ArgumentException($"Unsupported GeoJSON type \"{type}\". Expected Polygon or MultiPolygon.");
+        }
+
+        return specs;
+    }
+
+    private static ZonePolygonSpec ReadGeoJsonPolygon(JsonElement ringsEl)
+    {
+        if (ringsEl.ValueKind != JsonValueKind.Array || ringsEl.GetArrayLength() == 0)
+            throw new ArgumentException("Polygon coordinates must be a non-empty array of rings.");
+
+        List<(double Lat, double Lng)>? exterior = null;
+        var holes = new List<List<(double Lat, double Lng)>>();
+
+        foreach (var ringEl in ringsEl.EnumerateArray())
+        {
+            var ring = ReadGeoJsonRing(ringEl);
+            if (exterior is null) exterior = ring;
+            else holes.Add(ring);
+        }
+
+        return new ZonePolygonSpec(exterior!, holes);
+    }
+
+    private static List<(double Lat, double Lng)> ReadGeoJsonRing(JsonElement ringEl)
+    {
+        if (ringEl.ValueKind != JsonValueKind.Array || ringEl.GetArrayLength() < 3)
+            throw new ArgumentException("Each ring must contain at least 3 [lng, lat] positions.");
+
+        var ring = new List<(double Lat, double Lng)>(ringEl.GetArrayLength());
+        double? prevLng = null;
+
+        foreach (var pos in ringEl.EnumerateArray())
+        {
+            if (pos.ValueKind != JsonValueKind.Array || pos.GetArrayLength() < 2)
+                throw new ArgumentException("Each position must be a [lng, lat] array.");
+
+            double lng = pos[0].GetDouble();
+            double lat = pos[1].GetDouble();
+            if (!double.IsFinite(lng) || !double.IsFinite(lat))
+                throw new ArgumentException("Coordinates must be finite numbers.");
+
+            // Unwrap consecutive longitudes so polygons crossing ±180° render cleanly as one piece.
+            if (prevLng is double prev)
+            {
+                while (lng - prev > 180.0) lng -= 360.0;
+                while (lng - prev < -180.0) lng += 360.0;
+            }
+            prevLng = lng;
+            ring.Add((lat, lng));
+        }
+
+        return ring;
+    }
 
     // ── Formatting (invariant culture; the app ships with InvariantGlobalization) ──
 
