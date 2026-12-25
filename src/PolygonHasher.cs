@@ -373,7 +373,13 @@ namespace Geohash
                                 {
                                     uint uLat = (uint)(la + halfLat);
                                     for (int ln = b.Lng0; ln < b.Lng1; ln++)
+                                    {
+                                        // One edge-free block can hold many millions of cells.
+                                        if (((ln - b.Lng0) & 1023) == 0)
+                                            cancellationToken.ThrowIfCancellationRequested();
+
                                         resultSet.Add(Geohasher.EncodeFromGrid(uLat, (uint)(ln + halfLng), precision));
+                                    }
                                 }
                             }
                             else
@@ -382,7 +388,13 @@ namespace Geohash
                                 {
                                     uint uLat = (uint)(la + halfLat);
                                     for (int ln = b.Lng0; ln < b.Lng1; ln++)
+                                    {
+                                        // One edge-free block can hold many millions of cells.
+                                        if (((ln - b.Lng0) & 1023) == 0)
+                                            cancellationToken.ThrowIfCancellationRequested();
+
                                         resultList!.Add(Geohasher.EncodeFromGrid(uLat, (uint)(ln + halfLng), precision));
+                                    }
                                 }
                             }
                         }
