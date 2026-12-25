@@ -27,6 +27,9 @@ Code written from memory is often for an older version. In version 4:
 | Which database rows are in a polygon? | The same column, cells from `PolygonHasher` with `Intersects`, then `polygon.Contains` |
 | Which of a few thousand points in memory are nearby? | A loop with `RadiusHasher.GetDistanceMeters`, no geohashes |
 
+Do not write your own polygon, cell covering or date line code. `GeoPolygon`, `PolygonHasher`, `RadiusHasher` and `ZoneIndex` handle
+holes and the date line. Own code often fails there, for example in Fiji.
+
 Do not use this library when:
 
 - the database already has a spatial index (PostGIS, SQL Server `geography`, MongoDB `2dsphere`, Redis GEO). Use that index.
