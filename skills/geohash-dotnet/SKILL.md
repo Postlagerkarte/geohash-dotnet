@@ -16,6 +16,8 @@ Code written from memory is often for an older version. In version 4:
 - `RadiusHasher.GetHashes` requires a precision.
 - There are no async methods. `GetHashesAsync` is gone.
 - `ZoneIndex<TKey>` is new.
+- Version 1 read NetTopologySuite polygons as (X = latitude, Y = longitude). Since 2.0.0 it is (X = longitude, Y = latitude). Code from
+  version 1 compiles after small changes and then returns cells in the wrong place: swap the points.
 
 ## Choose the tool
 
@@ -105,5 +107,5 @@ less if the `IN` list is too long. One more character means about 32 times more 
 - A polygon edge longer than 180 degrees of longitude. It is read as crossing the date line, so a rectangle from -100 to 100 covers
   the Pacific side. Add corners at longitude 0. Polygons that do cross the date line only need longitudes within ±180.
 
-Signatures: `lib/netstandard2.1/Geohash.xml` in the package folder. Exceptions, poles and more recipes:
-https://github.com/postlagerkarte/geohash-dotnet/blob/master/AGENTS.md
+Signatures, exceptions, poles and more recipes: [references/api.md](references/api.md). If that file was not copied with this one:
+https://github.com/postlagerkarte/geohash-dotnet/blob/master/skills/geohash-dotnet/references/api.md
