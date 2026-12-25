@@ -227,7 +227,7 @@ namespace Geohash.Tests
             // And a hasher for generating geohashes
             PolygonHasher hasher = new PolygonHasher();
 
-            HashSet<string> originalGeohashes = hasher.GetHashes(largeRectangle, 5);
+            HashSet<string> originalGeohashes = hasher.GetHashes(largeRectangle, 5, GeohashInclusionCriteria.Contains);
 
             // When we have a smaller nested rectangle
             Polygon smallRectangle = new Polygon(new LinearRing(new Coordinate[] {
@@ -237,7 +237,7 @@ namespace Geohash.Tests
                                         new Coordinate(45, 44),
                                         new Coordinate(44, 44)
                                     }));
-            HashSet<string> smallRectangleGeohashes = hasher.GetHashes(smallRectangle, 5);
+            HashSet<string> smallRectangleGeohashes = hasher.GetHashes(smallRectangle, 5, GeohashInclusionCriteria.Contains);
 
             // Then all geohashes of the smaller rectangle should be present in the geohashes of the large rectangle
             Assert.NotEmpty(smallRectangleGeohashes);
@@ -422,10 +422,10 @@ namespace Geohash.Tests
                 new Coordinate(180.0 + epsilon, -90.0 - epsilon),
                 new Coordinate(-180.0 - epsilon, -90.0 - epsilon)
             }));
-            Assert.ThrowsAny<ArgumentException>(() => _polygonHasher.GetHashes(outOfBounds, precision));
+            Assert.ThrowsAny<ArgumentException>(() => _polygonHasher.GetHashes(outOfBounds, precision, GeohashInclusionCriteria.Contains));
 
             // Act
-            var geohashes = _polygonHasher.GetHashes(polygon, precision);
+            var geohashes = _polygonHasher.GetHashes(polygon, precision, GeohashInclusionCriteria.Contains);
 
             // Assert
             foreach (var geohash in geohashes)
@@ -462,7 +462,7 @@ namespace Geohash.Tests
             var polygon = new Polygon(new LinearRing(coordinates));
 
             var polygonHasher = new PolygonHasher();
-            var geohashes = polygonHasher.GetHashes(polygon, 7);
+            var geohashes = polygonHasher.GetHashes(polygon, 7, GeohashInclusionCriteria.Contains);
 
             // Assert that some geohashes are returned
             Assert.Equal(geohashes.Count, 1048464);

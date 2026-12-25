@@ -1225,7 +1225,7 @@
         if (_radiusCenter is null)
         {
             sb.AppendLine("// click the map to drop a center, then:");
-            sb.AppendLine($"var cells = radiusHasher.GetHashes(lat, lng, {FmtR(_radiusMeters)});");
+            sb.AppendLine($"var cells = radiusHasher.GetHashes(lat, lng, {FmtR(_radiusMeters)}, geohashPrecision: {_radiusEffectivePrecision});");
             return;
         }
 
@@ -1235,9 +1235,9 @@
 
         if (_radiusAutoPrecision)
         {
-            sb.AppendLine($"// precision picked by the library → p{_radiusEffectivePrecision}");
+            sb.AppendLine($"int precision = RadiusHasher.GetPrecisionForRadius({FmtR(_radiusMeters)}, {Fmt(lat)});  // {_radiusEffectivePrecision}");
             sb.AppendLine("var cells = radiusHasher.GetHashes(");
-            sb.AppendLine($"    {Fmt(lat)}, {Fmt(lng)}, radiusMeters: {FmtR(_radiusMeters)}{criteria});");
+            sb.AppendLine($"    {Fmt(lat)}, {Fmt(lng)}, radiusMeters: {FmtR(_radiusMeters)}, precision{criteria});");
         }
         else
         {
@@ -1266,7 +1266,8 @@
         if (_polyPoints is null)
         {
             sb.AppendLine("// draw a polygon (or pick a preset), then:");
-            sb.AppendLine($"var cells = polygonHasher.GetHashes(zone, {_polyEffectivePrecision});");
+            sb.AppendLine($"var cells = polygonHasher.GetHashes(zone, {_polyEffectivePrecision},");
+            sb.AppendLine($"    GeohashInclusionCriteria.{_polyCriteria});");
             return;
         }
 

@@ -270,25 +270,15 @@ namespace Geohash.Tests
         }
 
         // =====================================================================
-        // Auto precision overload
+        // Suggested precision
         // =====================================================================
 
         [Fact]
-        public void GetHashes_AutoPrecision_UsesGetPrecisionForRadius()
+        public void GetHashes_WithSuggestedPrecision_ProducesReasonableCellCount()
         {
             const double lat = 52.5163, lng = 13.3777, radius = 5_000;
 
-            var result = _sut.GetHashes(lat, lng, radius);
-            int expectedPrecision = RadiusHasher.GetPrecisionForRadius(radius, lat);
-
-            Assert.NotEmpty(result);
-            Assert.All(result, h => Assert.Equal(expectedPrecision, h.Length));
-        }
-
-        [Fact]
-        public void GetHashes_AutoPrecision_ProducesReasonableCellCount()
-        {
-            var result = _sut.GetHashes(52.5163, 13.3777, 5_000);
+            var result = _sut.GetHashes(lat, lng, radius, RadiusHasher.GetPrecisionForRadius(radius, lat));
 
             // Cell size <= radius/2 guarantees a sensible covering: not 1 giant
             // cell, not millions of tiny ones.

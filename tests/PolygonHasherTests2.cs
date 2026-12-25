@@ -62,22 +62,22 @@ namespace Geohash.Tests
         [Fact]
         public void GetHashes_PolygonNull_ThrowsArgumentNullException()
         {
-            Assert.Throws<ArgumentNullException>(() => _sut.GetHashes(null, 1));
+            Assert.Throws<ArgumentNullException>(() => _sut.GetHashes(null, 1, GeohashInclusionCriteria.Contains));
         }
 
         [Fact]
         public void GetHashes_PrecisionOutOfRange_ThrowsArgumentOutOfRangeException()
         {
             var poly = CreateWorldPolygon();
-            Assert.Throws<ArgumentOutOfRangeException>(() => _sut.GetHashes(poly, 0));
-            Assert.Throws<ArgumentOutOfRangeException>(() => _sut.GetHashes(poly, 13));
+            Assert.Throws<ArgumentOutOfRangeException>(() => _sut.GetHashes(poly, 0, GeohashInclusionCriteria.Contains));
+            Assert.Throws<ArgumentOutOfRangeException>(() => _sut.GetHashes(poly, 13, GeohashInclusionCriteria.Contains));
         }
 
         [Fact]
         public void GetHashes_EmptyPolygon_ReturnsEmpty()
         {
             var empty = _factory.CreatePolygon();
-            var result = _sut.GetHashes(empty, 1);
+            var result = _sut.GetHashes(empty, 1, GeohashInclusionCriteria.Contains);
 
             Assert.NotNull(result);
             Assert.Empty(result);
@@ -97,7 +97,7 @@ namespace Geohash.Tests
             };
             var invalidPoly = _factory.CreatePolygon(coords);
 
-            Assert.Throws<ArgumentException>(() => _sut.GetHashes(invalidPoly, 1));
+            Assert.Throws<ArgumentException>(() => _sut.GetHashes(invalidPoly, 1, GeohashInclusionCriteria.Contains));
         }
 
         [Fact]
@@ -226,7 +226,7 @@ namespace Geohash.Tests
                 }
             });
 
-            _sut.GetHashes(world, precision, progress: progress);
+            _sut.GetHashes(world, precision, GeohashInclusionCriteria.Contains, progress: progress);
 
             // Wait for completion signal
             bool completed = completionEvent.Wait(TimeSpan.FromSeconds(5));
@@ -251,7 +251,7 @@ namespace Geohash.Tests
         public void GetHashes_WithNullProgress_DoesNotThrow()
         {
             var world = CreateWorldPolygon();
-            var exception = Record.Exception(() => _sut.GetHashes(world, 1, progress: null));
+            var exception = Record.Exception(() => _sut.GetHashes(world, 1, GeohashInclusionCriteria.Contains, progress: null));
             Assert.Null(exception);
         }
 
@@ -263,7 +263,7 @@ namespace Geohash.Tests
             cts.Cancel();
 
             Assert.Throws<OperationCanceledException>(() =>
-                _sut.GetHashes(world, 1, cancellationToken: cts.Token));
+                _sut.GetHashes(world, 1, GeohashInclusionCriteria.Contains, cancellationToken: cts.Token));
         }
 
         [Fact]
@@ -273,7 +273,7 @@ namespace Geohash.Tests
             var world = CreateWorldPolygon();
             using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
 
-            var work = Task.Run(() => _sut.GetHashes(world, 6, cancellationToken: cts.Token));
+            var work = Task.Run(() => _sut.GetHashes(world, 6, GeohashInclusionCriteria.Contains, cancellationToken: cts.Token));
             var finished = await Task.WhenAny(work, Task.Delay(TimeSpan.FromSeconds(10)));
 
             Assert.True(finished == work, "Cancellation was ignored for 10 seconds.");

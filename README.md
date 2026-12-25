@@ -156,9 +156,9 @@ Longer hashes fit the circle better, but there are more of them. For this 1 km c
 A few unnecessary rows are usually cheaper than thousands of cells (SQL Server, for example, stops at 2,100
 parameters), so 6 is a good choice here.
 
-The stored hashes and the search cells must have the same length. `GetHashes` also has a version without the
-precision argument. It picks one from the radius and the latitude, and here it picks 7. None of those cells would ever
-equal a value in our six-character column, and you would get an empty result, not an error.
+The stored hashes and the search cells must have the same length. `RadiusHasher.GetPrecisionForRadius` suggests a
+precision for a radius and a latitude, and here it returns 7. That is fine for cells that you only use in memory. But none
+of them would ever equal a value in our six-character column, and you would get an empty result, not an error.
 
 If you need several search sizes, store a longer hash and use one prefix match per cell, for example
 `LIKE 'gcpuzg%'`, with an index that supports prefix search. And do not go finer than your data: an 8-character cell
@@ -277,8 +277,8 @@ All classes can be shared between threads. `PolygonHasher.GetHashes` also accept
 
 ## What can surprise you
 
-- **Different defaults.** Without a mode, `RadiusHasher` uses `Intersects` and `PolygonHasher` uses `Contains`. A small
-  polygon with the default mode can return nothing.
+- **`Contains` can return nothing.** If the shape is smaller than a cell, no cell is completely inside. Use `Intersects` if
+  you must not miss a point.
 - **Argument order.** This library takes latitude first. GeoJSON, WKT and NetTopologySuite put longitude first. Swap them in
   a polygon for Greenwich and you get cells in the Indian Ocean, without an error.
 - **Polygons are checked when you create them.** `new GeoPolygon` throws if the outline crosses itself or a hole is outside.
@@ -315,6 +315,10 @@ and measure your own case.
 - `PolygonHasher` takes a `GeoPolygon`, and NetTopologySuite is no longer installed with this package. To keep your
   NetTopologySuite polygons, run `dotnet add package geohash-dotnet.NetTopologySuite` and recompile.
 - Replace `PolygonHasher.GeohashInclusionCriteria` with `GeohashInclusionCriteria`. The values are the same.
+- `PolygonHasher.GetHashes` has no default for the criteria any more. If your code does not pass one, add
+  `GeohashInclusionCriteria.Contains` to get the same cells as before.
+- `RadiusHasher.GetHashes` always needs a precision. The old automatic choice is
+  `RadiusHasher.GetPrecisionForRadius(radius, latitude)`.
 - Polygons that cross the date line now work with holes and with any outline.
 - Input checks are stricter. For example, a polygon with coordinates outside ±90 / ±180 now throws `ArgumentException`.
 - Uppercase geohashes are accepted, and results are always lowercase.

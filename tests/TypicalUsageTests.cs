@@ -61,13 +61,13 @@ namespace Geohash.Tests
         }
 
         [Fact]
-        public void NearbySearch_WithAutomaticPrecision_FindsSamePlacesAsFullScan()
+        public void NearbySearch_WithSuggestedPrecision_FindsSamePlacesAsFullScan()
         {
             const double radius = 2_000;
             var places = PointsAroundBerlin(5_000);
 
-            var cells = _radiusHasher.GetHashes(BerlinLat, BerlinLng, radius);
-            int precision = cells.First().Length;
+            int precision = RadiusHasher.GetPrecisionForRadius(radius, BerlinLat);
+            var cells = _radiusHasher.GetHashes(BerlinLat, BerlinLng, radius, precision);
 
             var expected = places.Where(p => DistanceToCenter(p) <= radius).ToList();
             Assert.NotEmpty(expected);

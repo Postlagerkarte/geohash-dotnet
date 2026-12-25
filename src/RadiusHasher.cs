@@ -28,7 +28,10 @@ namespace Geohash
         /// <param name="latitude">Center latitude in degrees (must be finite and in [-90, 90]).</param>
         /// <param name="longitude">Center longitude in degrees (must be finite; normalized to [-180, 180)).</param>
         /// <param name="radiusMeters">Circle radius in meters (must be finite and non-negative).</param>
-        /// <param name="geohashPrecision">Length of the resulting geohashes (1–12). See <see cref="Precision"/>.</param>
+        /// <param name="geohashPrecision">
+        /// Length of the resulting geohashes (1–12). It must equal the length of the stored geohashes you compare with. For
+        /// cells that you only use in memory, <see cref="GetPrecisionForRadius"/> suggests a value.
+        /// </param>
         /// <param name="criteria">Whether cells must be fully contained in the circle or merely intersect it.</param>
         /// <param name="maxCandidateCells">Safety limit on the number of bounding-grid cells examined (must be positive).</param>
         /// <param name="cancellationToken">Token to cancel the operation.</param>
@@ -708,6 +711,8 @@ namespace Geohash
         /// <remarks>
         /// The number of cells varies a lot, because one more character makes a cell 4 to 8 times smaller per side. Up to
         /// latitude 70, circles from 100 m to 100 km are touched by about 20 to 1,300 cells, typically by 130 to 180.
+        /// The result depends on the radius and the latitude. If you compare the cells with stored geohashes, use the length
+        /// of the stored geohashes instead.
         /// </remarks>
         public static int GetPrecisionForRadius(double radiusMeters, double latitude = 0)
         {
@@ -746,28 +751,6 @@ namespace Geohash
             double height = latStep * MetersPerDegree;
             double width = lngStep * MetersPerDegree * CosLatitude(latitude);
             return (width, height);
-        }
-
-        /// <summary>
-        /// Selects precision from the radius and latitude, then generates coverage.
-        /// The candidate-cell safety limit still applies.
-        /// </summary>
-        public HashSet<string> GetHashes(
-            double latitude,
-            double longitude,
-            double radiusMeters,
-            GeohashInclusionCriteria criteria = GeohashInclusionCriteria.Intersects,
-            CancellationToken cancellationToken = default)
-        {
-            int precision = GetPrecisionForRadius(radiusMeters, latitude);
-
-            return GetHashes(
-                latitude: latitude,
-                longitude: longitude,
-                radiusMeters: radiusMeters,
-                geohashPrecision: precision,
-                criteria: criteria,
-                cancellationToken: cancellationToken);
         }
 
         /// <summary>Great-circle (haversine) distance between two points in meters.</summary>

@@ -88,7 +88,7 @@ namespace Geohash.Tests
         public void SelfIntersectingPolygonAcrossTheDateLine_Throws()
         {
             var bowTie = MoveToDateLine(Shape(new[] { (-2.0, -2.0), (2, 2), (2, -2), (-2, 2) }));
-            Assert.Equal("polygon", Assert.Throws<ArgumentException>(() => _sut.GetHashes(bowTie, 3)).ParamName);
+            Assert.Equal("polygon", Assert.Throws<ArgumentException>(() => _sut.GetHashes(bowTie, 3, GeohashInclusionCriteria.Contains)).ParamName);
         }
 
         [Fact]
@@ -97,7 +97,7 @@ namespace Geohash.Tests
             var shape = MoveToDateLine(Shape(
                 new[] { (-2.0, -2.0), (2, -2), (2, 2), (-2, 2) },
                 new[] { (10.0, -1.0), (11, -1), (11, 1), (10, 1) }));
-            Assert.Throws<ArgumentException>(() => _sut.GetHashes(shape, 3));
+            Assert.Throws<ArgumentException>(() => _sut.GetHashes(shape, 3, GeohashInclusionCriteria.Contains));
         }
 
         private void AssertSameAsAtGreenwich(Polygon shape, GeohashInclusionCriteria criteria, params int[] precisions)

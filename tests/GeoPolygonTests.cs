@@ -49,7 +49,7 @@ namespace Geohash.Tests
             Assert.True(GeoPolygon.Empty.IsEmpty);
             Assert.Empty(GeoPolygon.Empty.ExteriorRing);
             Assert.False(GeoPolygon.Empty.Contains(0, 0));
-            Assert.Empty(_hasher.GetHashes(GeoPolygon.Empty, 5));
+            Assert.Empty(_hasher.GetHashes(GeoPolygon.Empty, 5, GeohashInclusionCriteria.Contains));
         }
 
         [Theory]

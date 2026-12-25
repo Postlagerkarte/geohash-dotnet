@@ -65,14 +65,18 @@ namespace Geohash
         /// </summary>
         /// <param name="polygon">The area to cover. It can cross the date line.</param>
         /// <param name="geohashPrecision">1–12; each level multiplies the cell count by 32.</param>
-        /// <param name="geohashInclusionCriteria">Whether cells must be fully contained or just intersecting.</param>
+        /// <param name="geohashInclusionCriteria">
+        /// <see cref="GeohashInclusionCriteria.Intersects"/> returns every cell that the polygon touches, so no point of the
+        /// polygon is missed. <see cref="GeohashInclusionCriteria.Contains"/> returns only cells that are completely inside,
+        /// and nothing if the polygon is smaller than a cell.
+        /// </param>
         /// <param name="progress">Reports 0.0 to 1.0; updates throttled to 1% increments.</param>
         /// <param name="cancellationToken">Token to cancel the operation.</param>
         /// <returns>Set of geohash strings covering the polygon.</returns>
         public HashSet<string> GetHashes(
             GeoPolygon polygon,
             int geohashPrecision,
-            GeohashInclusionCriteria geohashInclusionCriteria = GeohashInclusionCriteria.Contains,
+            GeohashInclusionCriteria geohashInclusionCriteria,
             IProgress<double>? progress = null,
             CancellationToken cancellationToken = default)
         {

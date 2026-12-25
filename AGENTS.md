@@ -54,9 +54,6 @@ public class RadiusHasher
     public HashSet<string> GetHashes(double latitude, double longitude, double radiusMeters, int geohashPrecision,
         GeohashInclusionCriteria criteria = GeohashInclusionCriteria.Intersects,
         long maxCandidateCells = 10_000_000, CancellationToken cancellationToken = default);
-    public HashSet<string> GetHashes(double latitude, double longitude, double radiusMeters,   // precision chosen for you
-        GeohashInclusionCriteria criteria = GeohashInclusionCriteria.Intersects,
-        CancellationToken cancellationToken = default);
     public static double GetDistanceMeters(double lat1, double lng1, double lat2, double lng2);
     public static double GetDistanceMeters(string geohashA, string geohashB);                  // center to center
     public static int GetPrecisionForRadius(double radiusMeters, double latitude = 0);
@@ -66,7 +63,7 @@ public class RadiusHasher
 public class PolygonHasher
 {
     public HashSet<string> GetHashes(GeoPolygon polygon, int geohashPrecision,
-        GeohashInclusionCriteria geohashInclusionCriteria = GeohashInclusionCriteria.Contains,
+        GeohashInclusionCriteria geohashInclusionCriteria,                  // required
         IProgress<double>? progress = null, CancellationToken cancellationToken = default);
 }
 
@@ -153,47 +150,46 @@ Cell size, width x height at the equator; multiply the width by cos(latitude):
 
 ## Traps
 
-1. Defaults differ: `RadiusHasher` = `Intersects`, `PolygonHasher` = `Contains`. Always pass the criteria explicitly. `Contains`
-   returns an empty set when the shape is smaller than a cell.
+1. `Contains` returns an empty set when the shape is smaller than a cell. Use `Intersects` when no point may be missed.
 2. `Intersects` counts touching. A polygon equal to one cell returns 9 cells.
 3. Argument order: this library, also `GeoPoint`, is (lat, lng). GeoJSON, WKT and NTS are (x = lng, y = lat). A swapped polygon
    throws only if a longitude lands outside ±90 in the latitude position; otherwise the cells are in the wrong place.
-4. The `GetHashes` overload without precision uses `GetPrecisionForRadius(radius, latitude)`, so the hash length changes with
-   the input. Never use it against a stored fixed-length column. 1,500 m gives length 7 at latitude 0 and 6 at 52.5.
-5. `GetPrecisionForRadius` returns the first precision whose larger cell side is at most half the radius (12 if there is none).
-   The number of cells varies a lot: about 20 to 1,300 for circles from 100 m to 100 km up to latitude 70, typically 130 to 180.
-6. Cell count grows about 32 times per level. `PolygonHasher` has no limit: estimate `area / cell area` before you call it.
-   `maxCandidateCells` counts the bounding grid, not the result. The overload without precision always uses the default limit,
-   so it can throw next to a pole (latitude 90, radius 10 m). Pass a coarser precision there.
-7. `Compress` output has mixed lengths. Equality or `IN` against a fixed-length column misses rows. Test all prefixes.
-8. `Compress` with `maxLevel` below the input length cuts hashes and can enlarge the area. `minLevel` stops merging at that
+4. `GetPrecisionForRadius` returns the first precision whose larger cell side is at most half the radius (12 if there is none).
+   The result changes with the radius and the latitude: 1,500 m gives 7 at latitude 0 and 6 at 52.5. Never call it per query
+   against a stored fixed-length column. The number of cells varies a lot: about 20 to 1,300 for circles from 100 m to 100 km up
+   to latitude 70, typically 130 to 180.
+5. Cell count grows about 32 times per level. `PolygonHasher` has no limit: estimate `area / cell area` before you call it.
+   `maxCandidateCells` counts the bounding grid, not the result. With the precision from `GetPrecisionForRadius`, `GetHashes` can
+   throw next to a pole (latitude 90, radius 10 m). Use a coarser precision there.
+6. `Compress` output has mixed lengths. Equality or `IN` against a fixed-length column misses rows. Test all prefixes.
+7. `Compress` with `maxLevel` below the input length cuts hashes and can enlarge the area. `minLevel` stops merging at that
    level; it does not split shorter input.
-9. `GetNeighbors` in the top or bottom row of cells: there is no step over the pole. North (or south) returns the cell itself,
+8. `GetNeighbors` in the top or bottom row of cells: there is no step over the pole. North (or south) returns the cell itself,
    and diagonals repeat east and west. Use a set if you need distinct cells.
-10. Date line, polygons: give coordinates within ±180. An edge that spans more than 180 degrees of longitude is read as crossing
+9. Date line, polygons: give coordinates within ±180. An edge that spans more than 180 degrees of longitude is read as crossing
     the date line. A rectangle from -100 to 100 therefore covers the Pacific side; add corners at longitude 0. An edge from exactly
     -180 to 180 goes around the world only if the ring is not valid otherwise. If both are valid, as in (0, -180), (0, 180), (60, 0),
-    the constructor throws: add a point at longitude 0 on the edge for the line around the world, or use trap 12 for the pole.
-11. Date line, polygons: `GeoPolygon` handles crossing polygons, also non-convex ones and ones with holes (recipe 4). NTS does
+    the constructor throws: add a point at longitude 0 on the edge for the line around the world, or use trap 11 for the pole.
+10. Date line, polygons: `GeoPolygon` handles crossing polygons, also non-convex ones and ones with holes (recipe 4). NTS does
     not: `IsValid` and `Covers` of an NTS polygon can be wrong for the same shape, so use `ToGeoPolygon().Contains`. A polygon that
     only touches the date line does not get the touching cells on the other side. A polygon around the whole world cannot have a hole
     across the longitude where it starts and ends: use two polygons.
-12. Poles: a ring around a pole needs no points on the pole: (-70, -120), (-70, 0), (-70, 120) contains the South Pole. The pole on the
+11. Poles: a ring around a pole needs no points on the pole: (-70, -120), (-70, 0), (-70, 120) contains the South Pole. The pole on the
     ring's own side of the equator is inside, never the larger rest of the Earth. Holes can cross the date line or go around the pole.
     The form with an edge along the pole also works: ..., (-70, 180), (-90, 180), (-90, -180), (-70, -180). You need it if the ring
     crosses the equator, but it cannot have a hole around the pole.
-13. Polygon edges are straight in degrees (planar), not great circles. Circles are exact on the sphere.
-14. One polygon per call. For several parts (GeoJSON or NTS `MultiPolygon`), call once per part and union the sets. The `GeoPolygon`
+12. Polygon edges are straight in degrees (planar), not great circles. Circles are exact on the sphere.
+13. One polygon per call. For several parts (GeoJSON or NTS `MultiPolygon`), call once per part and union the sets. The `GeoPolygon`
     constructor does the validity check, which costs time for many vertices: create it once and reuse it.
-15. `BoundingBox` methods do not wrap at the date line. Borders are included, so a border point is in two boxes, but `Encode`
+14. `BoundingBox` methods do not wrap at the date line. Borders are included, so a border point is in two boxes, but `Encode`
     gives it to one cell (the northern or eastern one).
-16. `HashSet<string>` results have no useful order. Sort before you compare or store them.
-17. `progress` gets strictly increasing values and ends with exactly one 1.0, or never reaches 1.0 if canceled. Calls may come
+15. `HashSet<string>` results have no useful order. Sort before you compare or store them.
+16. `progress` gets strictly increasing values and ends with exactly one 1.0, or never reaches 1.0 if canceled. Calls may come
     from worker threads, while a lock is held: keep the handler short. `Progress<T>` without a synchronization context (console,
     server) can deliver the values out of order, or after `GetHashes` has returned.
-18. Older versions: up to 3.0.0 `PolygonHasher` takes an NTS `Polygon` and its enum is nested, `PolygonHasher.GeohashInclusionCriteria`;
-    `GeoPolygon` and `GeoPoint` do not exist. In 2.3.0 `BoundingBox` is a class, and `RadiusHasher` and `IsValid` do not exist.
-19. `GetHashes(lat, lng, meters, 0)` binds to precision 0 and throws. Name the argument if you mean a criterion.
+17. Older versions: up to 3.0.0 `PolygonHasher` takes an NTS `Polygon` and its enum is nested, `PolygonHasher.GeohashInclusionCriteria`;
+    `GeoPolygon` and `GeoPoint` do not exist, and `PolygonHasher.GetHashes` without a criteria means `Contains`. In 2.3.0
+    `BoundingBox` is a class, and `RadiusHasher` and `IsValid` do not exist.
 
 ## Recipes
 

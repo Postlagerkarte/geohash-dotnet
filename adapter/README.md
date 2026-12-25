@@ -19,4 +19,5 @@ GeoPolygon converted = zone.ToGeoPolygon(); // convert once if you use the polyg
 ```
 
 Since version 4, geohash-dotnet itself has no dependencies. If you pass NetTopologySuite polygons to `PolygonHasher`, add this
-package and your code compiles as before.
+package. Two things in your code can need a change: the enum is now `GeohashInclusionCriteria`, no longer nested in
+`PolygonHasher`, and `GetHashes` has no default for it. The old default was `GeohashInclusionCriteria.Contains`.
