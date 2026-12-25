@@ -1,177 +1,323 @@
-# geohash-dotnet <img src="https://github.com/postlagerkarte/geohash-dotnet/raw/master/icon.png" width="32" height="32" />
+# geohash-dotnet
 
-Fast, dependency-light geohashing for .NET — encode, decode, neighbors,
-polygon coverage, **radius search**, and compression. Handles the ugly parts
-(antimeridian, poles, date-line wrapping) correctly, with the test suite to prove it.
+[![NuGet version](https://img.shields.io/nuget/v/geohash-dotnet.svg)](https://www.nuget.org/packages/geohash-dotnet)
+[![NuGet downloads](https://img.shields.io/nuget/dt/geohash-dotnet)](https://www.nuget.org/packages/geohash-dotnet)
 
-[![NuGet version](https://img.shields.io/nuget/v/geohash-dotnet.svg?style=flat-square)](https://www.nuget.org/packages/geohash-dotnet) [![Nuget](https://img.shields.io/nuget/dt/geohash-dotnet)](https://www.nuget.org/packages/geohash-dotnet)
+A geohash is a short string that names a rectangle on the Earth. `gcpuzg` is a piece of Greenwich, about 760 by 610
+meters. Add a character and you get one of the 32 smaller rectangles inside it. Because it is only a string, any database
+can store it and index it.
+
+This library converts points, circles and polygons to geohashes in .NET. You can try it on a map in the
+[browser playground](https://postlagerkarte.github.io/geohash-dotnet/).
 
 ```
 dotnet add package geohash-dotnet
 ```
 
-> **v3** is a major rewrite — hot paths are allocation-free, polygon hashing is
-> 10–50× faster via prepared geometries, and radius/circle search is new.
-> Developed with the support of **Claude Fable 5** (Anthropic), including the
-> discovery and fix of a subtle nearest-point bug near the poles. 🤖
+It targets .NET Standard 2.1, so it runs on .NET Core 3.0 and later, but not on .NET Framework. Its one dependency is
+[NetTopologySuite](https://github.com/NetTopologySuite/NetTopologySuite), used for polygons.
 
-🛝 **[Try it live in the browser playground →](https://postlagerkarte.github.io/geohash-dotnet/)**
-the full library running in your tab via WebAssembly, nothing to install.
-New to geohashes? Take the **[60-second guided tour](https://postlagerkarte.github.io/geohash-dotnet/#tour)** —
-the map explains the whole idea by performing it.
+If a coding agent writes your code, point it to
+[AGENTS.md](https://github.com/postlagerkarte/geohash-dotnet/blob/master/AGENTS.md).
 
-## 30-Second Tour
+## One problem, start to finish
+
+A visitor stands at the Royal Observatory in Greenwich and asks what is within 1 km. We have a table of places and an
+ordinary database without spatial functions. The C# blocks below are one program: paste them one after another into an
+empty console project (.NET 8 or later). Each output block shows what that step prints.
+
+### 1. Give every place a cell
 
 ```csharp
+using Geohash;
+using NetTopologySuite.Geometries;
+
 var geohasher = new Geohasher();
 
-string hash = geohasher.Encode(52.5163, 13.3777, precision: 7);   // "u33db2m"
-var (lat, lng) = geohasher.Decode("u33db2m");                     // cell center
-BoundingBox box = geohasher.GetBoundingBox("u33db2m");            // exact cell bounds
+var places = new (string Name, double Lat, double Lng)[]
+{
+    ("Queen's House",      51.4811, -0.0037),
+    ("Cutty Sark",         51.4829, -0.0096),
+    ("Greenwich Market",   51.4816, -0.0090),
+    ("Greenwich station",  51.4781, -0.0149),
+    ("Ranger's House",     51.4737,  0.0027),
+    ("Maze Hill station",  51.4826,  0.0029),
+    ("Blackheath station", 51.4660,  0.0089),
+    ("The O2",             51.5030,  0.0032),
+};
 
-string east = geohasher.GetNeighbor("u33db2m", Direction.East);   // adjacent cell
-Dictionary<Direction, string> all8 = geohasher.GetNeighbors("u33db2m");
-
-string parent = geohasher.GetParent("u33db2m");                   // "u33db2" (coarser)
-string[] children = geohasher.GetSubhashes("u33db2m");            // 32 finer cells
+foreach (var p in places)
+    Console.WriteLine($"{geohasher.Encode(p.Lat, p.Lng, 6)}  {p.Name}");
 ```
 
-## 🎯 Radius Search (new)
+```text
+gcpuzg  Queen's House
+gcpuzu  Cutty Sark
+gcpuzg  Greenwich Market
+gcpuze  Greenwich station
+u10hb4  Ranger's House
+u10hbh  Maze Hill station
+u10hb1  Blackheath station
+u10hbp  The O2
+```
 
-Cover a circle with geohash cells — the building block for every
-*"find things near me"* feature:
+In a real table this string is a column, `geohash6`, with a normal index. You calculate it once, when you save the row.
+
+### 2. The obvious query, and why it fails
+
+Places in the same area often share the first characters, so `WHERE geohash6 LIKE 'gcpuz%'` looks like a nearby
+search. But look at the list: Ranger's House starts with `u`, not `g`. The prime meridian runs through the Observatory,
+and it is also a border between two of the largest cells.
+
+```csharp
+Console.WriteLine(geohasher.Encode(51.4779, -0.0005, 9));
+Console.WriteLine(geohasher.Encode(51.4779,  0.0005, 9));
+Console.WriteLine($"{RadiusHasher.GetDistanceMeters(51.4779, -0.0005, 51.4779, 0.0005):F0} m apart");
+```
+
+```text
+gcpuzgr8s
+u10hb522e
+69 m apart
+```
+
+Greenwich is an extreme case, but every cell has a border, and two neighbors can stand on different sides of it. A long
+shared prefix proves that two points are close. A missing one proves nothing.
+
+### 3. Ask for all cells that the circle touches
+
+`RadiusHasher` returns every cell that the circle touches, on both sides of any border.
 
 ```csharp
 var radiusHasher = new RadiusHasher();
+const double lat = 51.4779, lng = -0.0015, radius = 1_000; // meters
 
-// All precision-7 cells within 2 km of the Brandenburg Gate
-var cells = radiusHasher.GetHashes(52.5163, 13.3777, 2_000, geohashPrecision: 7);
-
-// Or let the library pick a sensible precision for the radius
-var auto = radiusHasher.GetHashes(52.5163, 13.3777, 2_000);
-
-// Distance helpers included
-double meters = RadiusHasher.GetDistanceMeters("u33db2m", "u33dc0k");
-int precision = RadiusHasher.GetPrecisionForRadius(150);  // → cell size ≈ your radius
+HashSet<string> cells = radiusHasher.GetHashes(lat, lng, radius, geohashPrecision: 6);
+Console.WriteLine($"{cells.Count} cells: {string.Join(" ", cells.Order())}");
 ```
 
-### Use case: proximity search on a plain database
-
-No PostGIS, no extensions — just a string prefix index:
-
-```csharp
-// "Show restaurants within 1.5 km" against any SQL/NoSQL store:
-var cells = radiusHasher.GetHashes(userLat, userLng, 1_500, 6);
-
-// WHERE geohash6 IN (@cells)  →  candidate rows
-// Then rank the few survivors by exact distance:
-var nearby = candidates
-    .Select(r => (r, d: RadiusHasher.GetDistanceMeters(userLat, userLng, r.Lat, r.Lng)))
-    .Where(x => x.d <= 1_500)
-    .OrderBy(x => x.d);
+```text
+14 cells: gcpuzc gcpuzd gcpuze gcpuzf gcpuzg gcpuzs gcpuzu u10hb1 u10hb4 u10hb5 u10hb6 u10hb7 u10hbh u10hbk
 ```
 
-### Use case: geofence alerting
+These go into an `IN` list, and the normal index does the rest:
 
-```csharp
-// Precompute once: cells fully inside the alert zone vs. boundary cells
-var inner = radiusHasher.GetHashes(zoneLat, zoneLng, 500, 8, GeohashInclusionCriteria.Contains);
-var edge  = radiusHasher.GetHashes(zoneLat, zoneLng, 500, 8, GeohashInclusionCriteria.Intersects);
-edge.ExceptWith(inner);
-
-// Per GPS ping: O(1) hash lookup, exact math only for boundary cells
-string cell = geohasher.Encode(ping.Lat, ping.Lng, 8);
-bool inside = inner.Contains(cell)
-    || (edge.Contains(cell) && RadiusHasher.GetDistanceMeters(zoneLat, zoneLng, ping.Lat, ping.Lng) <= 500);
+```sql
+SELECT name, lat, lng FROM places
+WHERE geohash6 IN ('gcpuzc', 'gcpuzd', 'gcpuze', 'gcpuzf', 'gcpuzg', 'gcpuzs', 'gcpuzu',
+                   'u10hb1', 'u10hb4', 'u10hb5', 'u10hb6', 'u10hb7', 'u10hbh', 'u10hbk');
 ```
 
-Works correctly across the antimeridian and over the poles — a 100 km circle
-at (89.5°, 0°) knows the shortest path to a cell at 179°E goes *across the pole*,
-not around the parallel.
+![A circle near the date line, covered by geohash cells](https://raw.githubusercontent.com/postlagerkarte/geohash-dotnet/master/docs/playground-arctic.png)
 
-## 🗺 PolygonHasher
+*`RadiusHasher` in the playground: 150 km around a point in the Arctic, across the date line. The cells stick out over the
+circle, which is why the next step is needed.*
 
-Cover any (NetTopologySuite) polygon — city limits, delivery zones, country borders:
+### 4. Measure the few that are left
+
+Together the cells cover about twice the area of the circle. Calculate the real distance for the rows that came back, and
+drop the ones that are too far. Here a lookup stands in for the database.
 
 ```csharp
-var polygonHasher = new PolygonHasher();
+var table = places.ToLookup(p => geohasher.Encode(p.Lat, p.Lng, 6));
 
-var zone = new Polygon(new LinearRing(new[] {
-    new Coordinate(-122.4183, 37.7755), new Coordinate(-122.4183, 37.7814),
-    new Coordinate(-122.4085, 37.7814), new Coordinate(-122.4085, 37.7755),
-    new Coordinate(-122.4183, 37.7755)
+var candidates = cells.SelectMany(cell => table[cell])
+    .Select(p => (p.Name, Meters: RadiusHasher.GetDistanceMeters(lat, lng, p.Lat, p.Lng)))
+    .OrderBy(p => p.Meters);
+
+foreach (var p in candidates)
+    Console.WriteLine($"{p.Meters,5:F0} m  {p.Name}{(p.Meters > radius ? "  (too far, drop it)" : "")}");
+```
+
+```text
+  387 m  Queen's House
+  550 m  Ranger's House
+  605 m  Maze Hill station
+  663 m  Greenwich Market
+  790 m  Cutty Sark
+  928 m  Greenwich station
+ 1507 m  Blackheath station  (too far, drop it)
+```
+
+The index removed The O2. The distance check removed Blackheath station. Ranger's House and Maze Hill, which the prefix
+query would have lost, are in the result.
+
+### 5. Choose the precision
+
+Longer hashes fit the circle better, but there are more of them. For this 1 km circle:
+
+| Precision | Cells in the `IN` list | Area searched, compared with the circle |
+|---:|---:|---:|
+| 5 | 2 | 9.5 times |
+| 6 | 14 | 2.1 times |
+| 7 | 254 | 1.2 times |
+| 8 | 7,110 | 1.03 times |
+
+A few unnecessary rows are usually cheaper than thousands of cells (SQL Server, for example, stops at 2,100
+parameters), so 6 is a good choice here.
+
+The stored hashes and the search cells must have the same length. `GetHashes` also has a version without the
+precision argument. It picks one from the radius and the latitude, and here it picks 7. None of those cells would ever
+equal a value in our six-character column, and you would get an empty result, not an error.
+
+If you need several search sizes, store a longer hash and use one prefix match per cell, for example
+`LIKE 'gcpuzg%'`, with an index that supports prefix search. And do not go finer than your data: an 8-character cell
+(38 x 19 m) does not make a GPS position with a 30 m error more exact.
+
+### 6. When the area is not a circle
+
+A Greenwich café delivers inside a polygon. `PolygonHasher` takes a NetTopologySuite polygon and has two modes:
+`Contains` returns the cells that are completely inside, `Intersects` also returns the cells on the edge.
+
+```csharp
+var zone = new Polygon(new LinearRing(new[]
+{
+    // x = longitude first, y = latitude second
+    new Coordinate(-0.0200, 51.4850), new Coordinate(0.0060, 51.4870), new Coordinate(0.0180, 51.4760),
+    new Coordinate( 0.0040, 51.4660), new Coordinate(-0.0180, 51.4700), new Coordinate(-0.0200, 51.4850),
 }));
 
-var cells = polygonHasher.GetHashes(zone, 7,
-    PolygonHasher.GeohashInclusionCriteria.Intersects,
-    progress: new Progress<double>(p => Console.Write($"\r{p:P0}")),
-    cancellationToken: ct);
+var polygonHasher = new PolygonHasher();
+var inside = polygonHasher.GetHashes(zone, 7, GeohashInclusionCriteria.Contains);
+var touched = polygonHasher.GetHashes(zone, 7, GeohashInclusionCriteria.Intersects);
+Console.WriteLine($"{inside.Count} cells inside, {touched.Count - inside.Count} on the edge");
+
+string Check(double lat, double lng)
+{
+    string cell = geohasher.Encode(lat, lng, 7);
+    if (inside.Contains(cell)) return "yes";
+    if (!touched.Contains(cell)) return "no";
+    return zone.Covers(new Point(lng, lat)) ? "yes, after an exact check" : "no, after an exact check";
+}
+
+Console.WriteLine($"Cutty Sark:   {Check(51.4829, -0.0096)}");
+Console.WriteLine($"The O2:       {Check(51.5030, 0.0032)}");
+Console.WriteLine($"Riverside, A: {Check(51.4856, -0.0096)}");
+Console.WriteLine($"Riverside, B: {Check(51.4860, -0.0096)}");
 ```
 
-Antimeridian-crossing polygons (Fiji, Chukotka, the Pacific) are split and
-handled automatically.
+```text
+261 cells inside, 85 on the edge
+Cutty Sark:   yes
+The O2:       no
+Riverside, A: yes, after an exact check
+Riverside, B: no, after an exact check
+```
 
-## 🗜 GeohashCompressor
+Most addresses need one set lookup. Only those in an edge cell need the exact polygon test.
 
-Shrink a covering to the minimal equivalent set — 32 sibling cells collapse
-into their parent, recursively:
+### 7. Store the zone in fewer rows
+
+If all 32 children of a cell are in the set, the parent alone says the same. `GeohashCompressor` makes that replacement
+wherever it can, and repeats it upwards.
 
 ```csharp
-var compressor = new GeohashCompressor();
-
-var cells = polygonHasher.GetHashes(cityPolygon, 8);   // e.g. 48,000 cells
-var minimal = compressor.Compress(cells);              // e.g. 1,900 cells, same area
+List<string> compact = new GeohashCompressor().Compress(touched);
+Console.WriteLine($"{touched.Count} cells become {compact.Count}");
 ```
 
-Perfect before persisting coverings or shipping them to clients.
-
-## 🤖 For AI Agents & Codegen
-
-This library is deliberately friendly to automated callers:
-
-- **Stateless & thread-safe** — every class can be a singleton; no setup, no config, no I/O.
-- **Deterministic** — same input, same output, every platform.
-- **Strict validation** — invalid input throws `ArgumentException`/`ArgumentOutOfRangeException`
-  with actionable messages (including *what to change*), never silent garbage.
-- **Self-describing API** — full XML docs on every member; signatures below.
-
-```
-Geohasher          : Encode(lat,lng,precision) | Decode(hash) | GetBoundingBox(hash)
-                     GetNeighbor(hash,dir) | GetNeighbors(hash) | GetParent(hash)
-                     GetSubhashes(hash) | IsValid(hash)
-RadiusHasher       : GetHashes(lat,lng,radiusM[,precision][,criteria])
-                     GetDistanceMeters(a,b) | GetPrecisionForRadius(radiusM)
-                     GetCellSizeMeters(precision[,lat])
-PolygonHasher      : GetHashes(polygon,precision[,criteria][,progress][,ct])
-GeohashCompressor  : Compress(hashes[,minLevel][,maxLevel])
-Precision          : named constants, e.g. Precision.Size_km_1x1 == 6
+```text
+346 cells become 222
 ```
 
-## ⚡ Performance
+The result has hashes of different lengths, so an equality test with a seven-character hash is no longer enough. Test
+every prefix of the hash:
 
-- `Encode`/`Decode`: allocation-free hot path (stackalloc + O(1) lookup tables).
-- `RadiusHasher`: one haversine term per candidate cell, no `asin`/`sqrt` in the
-  loop — typical queries complete in **microseconds**.
-- `PolygonHasher`: prepared-geometry spatial index + arithmetic cell bounds;
-  parallelized per row. Country-sized polygons at precision 6–7 run in seconds.
-- `GeohashCompressor`: O(n log n) — sort once, single-pass prune, level-wise merge.
+```csharp
+var compactSet = compact.ToHashSet();
+bool IsCovered(string hash) => Enumerable.Range(1, hash.Length).Any(n => compactSet.Contains(hash[..n]));
 
-Each precision level multiplies cell count by 32 — choose the coarsest
-precision your use case tolerates (`Precision` constants or
-`RadiusHasher.GetPrecisionForRadius` help).
+Console.WriteLine(places.All(p =>
+{
+    string hash = geohasher.Encode(p.Lat, p.Lng, 7);
+    return IsCovered(hash) == touched.Contains(hash);
+}));
+```
 
-## 🛝 Playground
+```text
+True
+```
 
-Everything above, interactive: **[postlagerkarte.github.io/geohash-dotnet](https://postlagerkarte.github.io/geohash-dotnet/)** —
-hover to encode live, cover circles and polygons, compress coverings, and copy
-the exact C# for whatever you just did. The library runs in your browser via
-WebAssembly; the timings you see are real.
+Small zones gain little, because the edge cells cannot merge. A large zone gains more: a synthetic city outline with 39,449
+cells became 3,365.
 
-[![Geohash Playground](docs/playground-heart.png)](https://postlagerkarte.github.io/geohash-dotnet/)
+## The rest of the API
 
-Source in [`playground/`](playground/) — run locally with `dotnet run --project playground`.
+```csharp
+var (centerLat, centerLng) = geohasher.Decode("gcpuzg");      // center of the cell
+BoundingBox box = geohasher.GetBoundingBox("gcpuzg");         // MinLat, MinLng, MaxLat, MaxLng
+string east = geohasher.GetNeighbor("gcpuzg", Direction.East);
+var around = geohasher.GetNeighbors("gcpuzg");                // Dictionary<Direction, string>, 8 entries
+string parent = geohasher.GetParent("gcpuzg");                // one character shorter
+string[] children = geohasher.GetSubhashes("gcpuzg");         // the 32 cells inside
+bool valid = geohasher.IsValid("gcpuza");                     // the letters a, i, l and o are never used
+var (width, height) = RadiusHasher.GetCellSizeMeters(6, 51.48);
 
-## License & Credits
+Console.WriteLine($"{east} {parent} {children[0]} {valid} {width:F0} x {height:F0} m");
+```
 
-MIT. v3 rewrite, radius search, and test suite developed with the support of
-**Claude Fable 5** by Anthropic.
+```text
+u10hb5 gcpuz gcpuzg0 False 761 x 611 m
+```
+
+| Length | Cell at the equator | Length | Cell at the equator |
+|---:|---|---:|---|
+| 1 | 5,004 x 5,004 km | 7 | 153 x 153 m |
+| 2 | 1,251 x 625 km | 8 | 38.2 x 19.1 m |
+| 3 | 156 x 156 km | 9 | 4.77 x 4.77 m |
+| 4 | 39.1 x 19.5 km | 10 | 1.19 x 0.60 m |
+| 5 | 4.89 x 4.89 km | 11 | 149 x 149 mm |
+| 6 | 1.22 x 0.61 km | 12 | 37 x 19 mm |
+
+Sizes are width x height. The width shrinks towards the poles.
+
+For a heatmap, count the points per cell. To zoom out, add up the counts by `GetParent`; you do not need the points again.
+
+All classes can be shared between threads. `PolygonHasher.GetHashes` also accepts an `IProgress<double>` and a
+`CancellationToken`; `RadiusHasher.GetHashes` accepts a `CancellationToken`.
+
+## What can surprise you
+
+- **Different defaults.** Without a mode, `RadiusHasher` uses `Intersects` and `PolygonHasher` uses `Contains`. A small
+  polygon with the default mode can return nothing.
+- **Argument order.** This library takes latitude first. NetTopologySuite's `Coordinate` and `Point` take longitude first.
+  Swap them in a polygon for Greenwich and you get cells in the Indian Ocean, without an error.
+- **`Encode` corrects its input.** Latitude 95 becomes 90, and longitude 190 becomes -170. NaN and infinity throw.
+- **Polygons and the date line.** If two consecutive corners are more than 180 degrees of longitude apart, the library
+  assumes that the edge crosses the date line. So for a rectangle from -100 to 100, add corners at longitude 0. Some
+  polygons that do cross the date line (with holes, or not convex) are rejected as invalid; split those at 180 degrees
+  first.
+- **One polygon at a time.** For a `MultiPolygon`, call `GetHashes` for each part and combine the sets.
+- **Memory.** One more character means about 32 times more cells. `RadiusHasher` refuses to examine more than 10 million
+  cells unless you raise the limit. `PolygonHasher` has no limit.
+- **Distances** use a sphere, not an ellipsoid. That is fine for "within 1 km", but not for land surveying.
+
+## Speed
+
+A fair amount of time and AI tokens went into version 3. Five versions of the internals were written and one was kept, and
+new tests check typical searches against a brute-force answer.
+
+| | Before the rewrite | Version 3 |
+|---|---:|---:|
+| `Encode`, 9 characters | 0.73 µs | 0.08 µs |
+| Circle, 2 km, 953 cells | 0.91 ms | 0.10 ms |
+| Circle, 5 km, 178,071 cells | 200 ms | 52 ms |
+| City polygon, 300 corners, 39,449 cells | 94 ms | 12 ms |
+| Country-size polygon, 2,000 corners, 16,872 cells | 29 ms | 12 ms |
+
+Medians on one laptop (Intel Core Ultra 5 125U, .NET 9), with synthetic polygons and a simple stopwatch program.
+"Before" is the development code just before the rewrite, not the published 2.3.0 package. Use the numbers for a rough idea
+and measure your own case.
+
+## Upgrading from 2.3.0
+
+- Replace `PolygonHasher.GeohashInclusionCriteria` with `GeohashInclusionCriteria`. The values are the same.
+- `BoundingBox` is now an immutable struct, not a class.
+- Input checks are stricter. For example, a polygon with coordinates outside ±90 / ±180 now throws `ArgumentException`.
+- Uppercase geohashes are accepted, and results are always lowercase.
+- `RadiusHasher` and `Geohasher.IsValid` are new.
+
+## License
+
+[MIT](https://github.com/postlagerkarte/geohash-dotnet/blob/master/LICENSE). Bugs and questions:
+[GitHub issues](https://github.com/postlagerkarte/geohash-dotnet/issues).
