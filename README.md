@@ -14,8 +14,9 @@ This library converts points, circles and polygons to geohashes in .NET. You can
 dotnet add package geohash-dotnet
 ```
 
-It targets .NET Standard 2.1, so it runs on .NET Core 3.0 and later, but not on .NET Framework. Its one dependency is
-[NetTopologySuite](https://github.com/NetTopologySuite/NetTopologySuite), used for polygons.
+It targets .NET Standard 2.1, so it runs on .NET Core 3.0 and later, but not on .NET Framework. It has no dependencies. If you
+already work with [NetTopologySuite](https://github.com/NetTopologySuite/NetTopologySuite) polygons, add the small package
+`geohash-dotnet.NetTopologySuite` too.
 
 If a coding agent writes your code, point it to
 [AGENTS.md](https://github.com/postlagerkarte/geohash-dotnet/blob/master/AGENTS.md).
@@ -30,7 +31,6 @@ empty console project (.NET 8 or later). Each output block shows what that step 
 
 ```csharp
 using Geohash;
-using NetTopologySuite.Geometries;
 
 var geohasher = new Geohasher();
 
@@ -166,16 +166,15 @@ If you need several search sizes, store a longer hash and use one prefix match p
 
 ### 6. When the area is not a circle
 
-A Greenwich café delivers inside a polygon. `PolygonHasher` takes a NetTopologySuite polygon and has two modes:
-`Contains` returns the cells that are completely inside, `Intersects` also returns the cells on the edge.
+A Greenwich café delivers inside a polygon. `PolygonHasher` takes a `GeoPolygon` and has two modes: `Contains` returns the
+cells that are completely inside, `Intersects` also returns the cells on the edge.
 
 ```csharp
-var zone = new Polygon(new LinearRing(new[]
+var zone = new GeoPolygon(new GeoPoint[]
 {
-    // x = longitude first, y = latitude second
-    new Coordinate(-0.0200, 51.4850), new Coordinate(0.0060, 51.4870), new Coordinate(0.0180, 51.4760),
-    new Coordinate( 0.0040, 51.4660), new Coordinate(-0.0180, 51.4700), new Coordinate(-0.0200, 51.4850),
-}));
+    // latitude first, longitude second
+    new(51.4850, -0.0200), new(51.4870, 0.0060), new(51.4760, 0.0180), new(51.4660, 0.0040), new(51.4700, -0.0180),
+});
 
 var polygonHasher = new PolygonHasher();
 var inside = polygonHasher.GetHashes(zone, 7, GeohashInclusionCriteria.Contains);
@@ -187,7 +186,7 @@ string Check(double lat, double lng)
     string cell = geohasher.Encode(lat, lng, 7);
     if (inside.Contains(cell)) return "yes";
     if (!touched.Contains(cell)) return "no";
-    return zone.Covers(new Point(lng, lat)) ? "yes, after an exact check" : "no, after an exact check";
+    return zone.Contains(lat, lng) ? "yes, after an exact check" : "no, after an exact check";
 }
 
 Console.WriteLine($"Cutty Sark:   {Check(51.4829, -0.0096)}");
@@ -280,23 +279,24 @@ All classes can be shared between threads. `PolygonHasher.GetHashes` also accept
 
 - **Different defaults.** Without a mode, `RadiusHasher` uses `Intersects` and `PolygonHasher` uses `Contains`. A small
   polygon with the default mode can return nothing.
-- **Argument order.** This library takes latitude first. NetTopologySuite's `Coordinate` and `Point` take longitude first.
-  Swap them in a polygon for Greenwich and you get cells in the Indian Ocean, without an error.
+- **Argument order.** This library takes latitude first. GeoJSON, WKT and NetTopologySuite put longitude first. Swap them in
+  a polygon for Greenwich and you get cells in the Indian Ocean, without an error.
+- **Polygons are checked when you create them.** `new GeoPolygon` throws if the outline crosses itself or a hole is outside.
 - **`Encode` corrects its input.** Latitude 95 becomes 90, and longitude 190 becomes -170. NaN and infinity throw.
 - **Polygons and the date line.** If two consecutive corners are more than 180 degrees of longitude apart, the library
-  assumes that the edge crosses the date line. So for a rectangle from -100 to 100, add corners at longitude 0. Polygons
-  around a pole are not supported.
-- **One polygon at a time.** For a `MultiPolygon`, call `GetHashes` for each part and combine the sets.
+  assumes that the edge crosses the date line. So for a rectangle from -100 to 100, add corners at longitude 0. A polygon
+  around a pole needs two corners on the pole itself, at longitude 180 and -180.
+- **One polygon at a time.** For an area in several parts, call `GetHashes` for each part and combine the sets.
 - **Memory.** One more character means about 32 times more cells. `RadiusHasher` refuses to examine more than 10 million
   cells unless you raise the limit. `PolygonHasher` has no limit.
 - **Distances** use a sphere, not an ellipsoid. That is fine for "within 1 km", but not for land surveying.
 
 ## Speed
 
-A fair amount of time and AI tokens went into version 3. Five versions of the internals were written and one was kept, and
+A fair amount of time and AI tokens went into version 4. Five versions of the internals were written and one was kept, and
 new tests check typical searches against a brute-force answer.
 
-| | Before the rewrite | Version 3 |
+| | Before the rewrite | Version 4 |
 |---|---:|---:|
 | `Encode`, 9 characters | 0.73 µs | 0.08 µs |
 | Circle, 2 km, 953 cells | 0.91 ms | 0.10 ms |
@@ -305,16 +305,20 @@ new tests check typical searches against a brute-force answer.
 | Country-size polygon, 2,000 corners, 16,872 cells | 29 ms | 12 ms |
 
 Medians on one laptop (Intel Core Ultra 5 125U, .NET 9), with synthetic polygons and a simple stopwatch program.
-"Before" is the development code just before the rewrite, not the published 2.3.0 package. Use the numbers for a rough idea
+"Before" is the development code just before the rewrite, not a published package. Use the numbers for a rough idea
 and measure your own case.
 
-## Upgrading from 2.3.0
+## Upgrading to version 4
 
+- `PolygonHasher` takes a `GeoPolygon`, and NetTopologySuite is no longer installed with this package. To keep your
+  NetTopologySuite polygons, run `dotnet add package geohash-dotnet.NetTopologySuite` and recompile.
 - Replace `PolygonHasher.GeohashInclusionCriteria` with `GeohashInclusionCriteria`. The values are the same.
-- `BoundingBox` is now an immutable struct, not a class.
+- Polygons that cross the date line now work with holes and with any outline.
 - Input checks are stricter. For example, a polygon with coordinates outside ±90 / ±180 now throws `ArgumentException`.
 - Uppercase geohashes are accepted, and results are always lowercase.
-- `RadiusHasher` and `Geohasher.IsValid` are new.
+
+From 2.3.0 there is more: `BoundingBox` is now an immutable struct, not a class, and `RadiusHasher` and `Geohasher.IsValid`
+are new.
 
 ## License
 

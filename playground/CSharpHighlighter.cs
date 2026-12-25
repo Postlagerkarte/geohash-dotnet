@@ -16,7 +16,7 @@ public static partial class CSharpHighlighter
         |(?<st>"(?:[^"\\]|\\.)*")
         |(?<nu>\b\d[\d_]*(?:\.\d+)?\b)
         |(?<kw>\b(?:var|new|using|int|double|string|bool|true|false|null|out|foreach|in|return|static)\b)
-        |(?<ty>\b(?:Geohasher|RadiusHasher|PolygonHasher|GeohashCompressor|BoundingBox|Direction|GeohashInclusionCriteria|Progress|GeometryFactory|Coordinate|Polygon|LinearRing|Precision|HashSet|List|Dictionary)\b)
+        |(?<ty>\b(?:Geohasher|RadiusHasher|PolygonHasher|GeohashCompressor|BoundingBox|Direction|GeohashInclusionCriteria|Progress|GeoPolygon|GeoPoint|Precision|HashSet|List|Dictionary)\b)
         |(?<mt>(?<=\.)[A-Z][A-Za-z0-9]*(?=\())
         """, RegexOptions.IgnorePatternWhitespace)]
     private static partial Regex Tokens();

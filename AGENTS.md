@@ -2,16 +2,18 @@
 
 Instructions for coding agents. Part 1: writing code that uses the NuGet package. Part 2: changing this repository.
 Human introduction: [README.md](https://github.com/postlagerkarte/geohash-dotnet/blob/master/README.md).
-Describes version 3.0.0. If this file and `src/` disagree, `src/` is right.
+Describes version 4.0.0. If this file and `src/` disagree, `src/` is right.
 
 # Part 1: using the package
 
 - Package `geohash-dotnet`; namespace `Geohash`; assembly `Geohash.dll`; target `netstandard2.1` (no .NET Framework).
-- Dependency: `NetTopologySuite` 2.6.0 (NTS). `PolygonHasher` takes its `Polygon`. No configuration, no I/O.
-- All classes have a parameterless constructor and no instance state. Share one instance (DI: singleton) across threads.
+- No dependencies, no configuration, no I/O. Polygons are `Geohash.GeoPolygon`.
+- For NetTopologySuite (NTS) polygons add the package `geohash-dotnet.NetTopologySuite`. Same namespace `Geohash`, two extension methods.
+- `Geohasher`, `RadiusHasher`, `PolygonHasher` and `GeohashCompressor` have a parameterless constructor and no instance state. Share one
+  instance (DI: singleton) across threads. `GeoPolygon` is immutable and can be shared too.
 - Units: degrees (`double`) for coordinates, meters for radius and distance. "Precision" = hash length, 1 to 12.
 - Static methods: `RadiusHasher.GetDistanceMeters`, `GetPrecisionForRadius`, `GetCellSizeMeters`. All others are instance methods.
-- Does not exist: async methods, a `MultiPolygon` overload, nearest-neighbor search, a decompress method, database integration.
+- Does not exist: async methods, a multi-polygon type, WKT or GeoJSON parsing, nearest-neighbor search, a decompress method, database integration.
 - Alphabet: `0123456789bcdefghjkmnpqrstuvwxyz` (no a, i, l, o). Input may be uppercase; output is always lowercase.
 
 ## Decision table
@@ -20,7 +22,7 @@ Describes version 3.0.0. If this file and `src/` disagree, `src/` is right.
 |---|---|
 | Index key for a point | `Geohasher.Encode(lat, lng, P)` with one constant `P` for the whole column |
 | Points within a radius | `RadiusHasher.GetHashes(lat, lng, meters, P)`, query `IN`, then filter by `GetDistanceMeters` |
-| Points in a polygon | `PolygonHasher.GetHashes(polygon, P, GeohashInclusionCriteria.Intersects)`, then `polygon.Covers(point)` for edge cells |
+| Points in a polygon | `PolygonHasher.GetHashes(polygon, P, GeohashInclusionCriteria.Intersects)`, then `polygon.Contains(lat, lng)` for edge cells |
 | Cells that need no exact check | `GeohashInclusionCriteria.Contains` |
 | Store or send a large covering | `GeohashCompressor.Compress`; lookups must then test prefixes |
 | Count per coarser cell | `GetParent`, or cut the string: `hash[..n]` |
@@ -63,9 +65,21 @@ public class RadiusHasher
 
 public class PolygonHasher
 {
-    public HashSet<string> GetHashes(NetTopologySuite.Geometries.Polygon polygon, int geohashPrecision,
+    public HashSet<string> GetHashes(GeoPolygon polygon, int geohashPrecision,
         GeohashInclusionCriteria geohashInclusionCriteria = GeohashInclusionCriteria.Contains,
         IProgress<double>? progress = null, CancellationToken cancellationToken = default);
+}
+
+public readonly record struct GeoPoint(double Latitude, double Longitude);
+
+public sealed class GeoPolygon                                              // immutable, always valid
+{
+    public GeoPolygon(IEnumerable<GeoPoint> exteriorRing, IEnumerable<IEnumerable<GeoPoint>>? holes = null);
+    public static GeoPolygon Empty { get; }
+    public IReadOnlyList<GeoPoint> ExteriorRing { get; }                    // closed: last point = first point
+    public IReadOnlyList<IReadOnlyList<GeoPoint>> Holes { get; }
+    public bool IsEmpty { get; }
+    public bool Contains(double latitude, double longitude);                // exact, borders included, knows the date line
 }
 
 public class GeohashCompressor
@@ -82,6 +96,14 @@ public readonly record struct BoundingBox(double MinLat, double MinLng, double M
     public double Height { get; }     public double Width { get; }          // degrees
     public bool Contains(double latitude, double longitude);                // borders included
     public bool Intersects(in BoundingBox other);                           // touching counts
+}
+
+// Package geohash-dotnet.NetTopologySuite
+public static class NetTopologySuiteExtensions
+{
+    public static GeoPolygon ToGeoPolygon(this NetTopologySuite.Geometries.Polygon polygon);
+    public static HashSet<string> GetHashes(this PolygonHasher hasher, NetTopologySuite.Geometries.Polygon polygon,
+        /* then the same parameters as PolygonHasher.GetHashes */);
 }
 ```
 
@@ -110,7 +132,14 @@ Cell size, width x height at the equator; multiply the width by cos(latitude):
 | `RadiusHasher.GetHashes`: more grid cells to examine than `maxCandidateCells` | `ArgumentException` |
 | `RadiusHasher.GetHashes`: radius 0 | `Contains`: empty set. `Intersects`: the cell of the point (up to 4 cells if it is on a border) |
 | `PolygonHasher`: polygon null | `ArgumentNullException` |
-| `PolygonHasher`: NTS `IsValid` false (after unwrapping, if it crosses the date line), or a coordinate not finite or outside ±90 / ±180 | `ArgumentException` |
+| `new GeoPolygon`: exterior ring null | `ArgumentNullException` |
+| `new GeoPolygon`: coordinate not finite or outside ±90 / ±180 | `ArgumentException` |
+| `new GeoPolygon`: rings cross, overlap or touch themselves; hole outside, nested, or cutting the interior in two (OGC rules) | `ArgumentException` |
+| `new GeoPolygon`: ring around a pole without an edge along it, or wider than 360 degrees | `ArgumentException` |
+| `new GeoPolygon`: ring open, clockwise or counterclockwise, repeated points | Accepted |
+| `GeoPolygon.Contains`: NaN or infinity | AOORE |
+| `GeoPolygon.Contains`: latitude outside ±90; longitude outside ±180 | `false`; wrapped |
+| `ToGeoPolygon` and `GetHashes` for NTS polygons: polygon not valid | `ArgumentException` for `polygon` |
 | `PolygonHasher`: empty polygon | Empty set |
 | `Compress`: collection null | `ArgumentNullException` |
 | `Compress`: null or empty items | Skipped |
@@ -123,8 +152,8 @@ Cell size, width x height at the equator; multiply the width by cos(latitude):
 1. Defaults differ: `RadiusHasher` = `Intersects`, `PolygonHasher` = `Contains`. Always pass the criteria explicitly. `Contains`
    returns an empty set when the shape is smaller than a cell.
 2. `Intersects` counts touching. A polygon equal to one cell returns 9 cells.
-3. Argument order: this library is (lat, lng). NTS `Coordinate` and `Point` are (x = lng, y = lat). A swapped polygon throws
-   only if a longitude lands outside ±90 in the latitude position; otherwise the cells are in the wrong place.
+3. Argument order: this library, also `GeoPoint`, is (lat, lng). GeoJSON, WKT and NTS are (x = lng, y = lat). A swapped polygon
+   throws only if a longitude lands outside ±90 in the latitude position; otherwise the cells are in the wrong place.
 4. The `GetHashes` overload without precision uses `GetPrecisionForRadius(radius, latitude)`, so the hash length changes with
    the input. Never use it against a stored fixed-length column. 1,500 m gives length 7 at latitude 0 and 6 at 52.5.
 5. `GetPrecisionForRadius` returns the first precision whose larger cell side is at most half the radius (12 if there is none).
@@ -139,19 +168,22 @@ Cell size, width x height at the equator; multiply the width by cos(latitude):
    and diagonals repeat east and west. Use a set if you need distinct cells.
 10. Date line, polygons: give coordinates within ±180. An edge that spans more than 180 degrees of longitude is read as crossing
     the date line. A rectangle from -100 to 100 therefore covers the Pacific side; add corners at longitude 0.
-11. Date line, polygons: `GetHashes` accepts crossing polygons directly, also non-convex ones and ones with holes. NTS does not
-    know the date line: `polygon.IsValid` can be false and `polygon.Covers` is wrong for the same object (recipe 4). Polygons
-    around a pole are not supported: such a ring is read as planar, or throws if it is not valid that way.
+11. Date line, polygons: `GeoPolygon` handles crossing polygons, also non-convex ones and ones with holes (recipe 4). NTS does
+    not: `IsValid` and `Covers` of an NTS polygon can be wrong for the same shape, so use `ToGeoPolygon().Contains`. A polygon that
+    only touches the date line does not get the touching cells on the other side. A ring around a pole must include the edge along
+    the pole: ..., (-70, 180), (-90, 180), (-90, -180), (-70, -180). A polygon around the whole world cannot have a hole across the
+    longitude where it starts and ends: use two polygons.
 12. Polygon edges are straight in degrees (planar), not great circles. Circles are exact on the sphere.
-13. Only `Polygon` is accepted. For a `MultiPolygon`, call once per part and union the sets. Holes are supported.
+13. One polygon per call. For several parts (GeoJSON or NTS `MultiPolygon`), call once per part and union the sets. The `GeoPolygon`
+    constructor does the validity check, which costs time for many vertices: create it once and reuse it.
 14. `BoundingBox` methods do not wrap at the date line. Borders are included, so a border point is in two boxes, but `Encode`
     gives it to one cell (the northern or eastern one).
 15. `HashSet<string>` results have no useful order. Sort before you compare or store them.
 16. `progress` gets strictly increasing values and ends with exactly one 1.0, or never reaches 1.0 if canceled. Calls may come
     from worker threads, while a lock is held: keep the handler short. `Progress<T>` without a synchronization context (console,
     server) can deliver the values out of order, or after `GetHashes` has returned.
-17. Version 2.3.0 had the enum nested as `PolygonHasher.GeohashInclusionCriteria`. It is now `Geohash.GeohashInclusionCriteria`.
-    `BoundingBox` changed from class to struct. `RadiusHasher` and `IsValid` do not exist in 2.3.0.
+17. Older versions: up to 3.0.0 `PolygonHasher` takes an NTS `Polygon` and its enum is nested, `PolygonHasher.GeohashInclusionCriteria`;
+    `GeoPolygon` and `GeoPoint` do not exist. In 2.3.0 `BoundingBox` is a class, and `RadiusHasher` and `IsValid` do not exist.
 18. `GetHashes(lat, lng, meters, 0)` binds to precision 0 and throws. Name the argument if you mean a criterion.
 
 ## Recipes
@@ -162,7 +194,6 @@ The `csharp` blocks form one program (.NET 8 or later, implicit usings). The `te
 
 ```csharp
 using Geohash;
-using NetTopologySuite.Geometries;
 
 const int P = 6; // must equal the length of the stored column
 var geohasher = new Geohasher();
@@ -192,11 +223,10 @@ long for the database. Decide once. Changing `P` means recalculating the column.
 ### 2. Polygon with exact edge handling and compressed storage
 
 ```csharp
-var zone = new Polygon(new LinearRing(new[]   // first corner = last corner
+var zone = new GeoPolygon(new GeoPoint[]   // latitude, longitude
 {
-    new Coordinate(13.31, 52.49), new Coordinate(13.43, 52.48), new Coordinate(13.46, 52.53),
-    new Coordinate(13.33, 52.55), new Coordinate(13.31, 52.49),
-}));
+    new(52.49, 13.31), new(52.48, 13.43), new(52.53, 13.46), new(52.55, 13.33),
+});
 var polygonHasher = new PolygonHasher();
 var compressor = new GeohashCompressor();
 
@@ -217,7 +247,7 @@ bool InZone(double lat, double lng)
 {
     string hash = geohasher.Encode(lat, lng, 7);          // same length as the covering
     if (Covers(insideC, hash)) return true;
-    return Covers(touchedC, hash) && zone.Covers(new Point(lng, lat));
+    return Covers(touchedC, hash) && zone.Contains(lat, lng);
 }
 
 Console.WriteLine($"{InZone(52.5163, 13.3777)} {InZone(52.60, 13.40)}");
@@ -246,24 +276,16 @@ True
 
 ### 4. Polygon across the date line
 
-Pass the raw coordinates to `GetHashes`. For the exact check, use a copy with longitudes from 0 to 360.
+Give every longitude within ±180. There is nothing else to do.
 
 ```csharp
-var pacific = new Polygon(new LinearRing(new[]
+var pacific = new GeoPolygon(new GeoPoint[]
 {
-    new Coordinate(178, -19), new Coordinate(-178, -19), new Coordinate(-178, -16),
-    new Coordinate(-179.5, -18), new Coordinate(179, -15), new Coordinate(178, -19),
-}));
+    new(-19, 178), new(-19, -178), new(-16, -178), new(-18, -179.5), new(-15, 179),
+});
 HashSet<string> pacificCells = polygonHasher.GetHashes(pacific, 4, GeohashInclusionCriteria.Intersects);
 
-static double East(double lng) => lng < 0 ? lng + 360 : lng;
-var continuous = new Polygon(new LinearRing(
-    pacific.Coordinates.Select(c => new Coordinate(East(c.X), c.Y)).ToArray()));
-
-bool InPacific(double lat, double lng) =>
-    pacificCells.Contains(geohasher.Encode(lat, lng, 4)) && continuous.Covers(new Point(East(lng), lat));
-
-Console.WriteLine($"{pacificCells.Count} {InPacific(-18.5, -179)} {InPacific(-16, -179.5)}");
+Console.WriteLine($"{pacificCells.Count} {pacific.Contains(-18.5, -179)} {pacific.Contains(-16, -179.5)}");
 ```
 
 ```text
@@ -276,9 +298,11 @@ Console.WriteLine($"{pacificCells.Count} {InPacific(-18.5, -179)} {InPacific(-16
 
 | Path | Content |
 |---|---|
-| `src/` | The library: `Geohasher`, `RadiusHasher`, `PolygonHasher`, `GeohashCompressor`, `BoundingBox`, `Precision`, enums |
+| `src/` | The library: `Geohasher`, `RadiusHasher`, `PolygonHasher`, `GeoPolygon`, `GeohashCompressor`, `BoundingBox`, `Precision`, enums |
+| `src/PolygonTopology.cs` | Validity check for `GeoPolygon` and the exact orientation test |
 | `src/Geohash.csproj` | Package metadata and version. Packs `README.md` and `icon.png` from the root |
-| `tests/` | xUnit, `net9.0`. `TypicalUsageTests.cs` compares whole use cases with brute-force answers |
+| `adapter/` | Package `geohash-dotnet.NetTopologySuite`: the only place outside the tests that uses NTS. Own version and README |
+| `tests/` | xUnit, `net9.0`. `TypicalUsageTests.cs` compares whole use cases with brute-force answers. NTS is the reference for `GeoPolygon`; older polygon tests go through the adapter |
 | `playground/` | Blazor WebAssembly demo, `net10.0`, uses `src/` by project reference |
 | `.github/workflows/playground.yml` | Deploys the playground on a push to `master` that touches `playground/` or `src/` |
 | `azure-pipelines.yml` | Azure Pipelines: builds the solution and runs the tests on `master` and on pull requests |
@@ -290,6 +314,7 @@ dotnet build src/Geohash.csproj -c Release
 dotnet test tests/Geohash.Tests.csproj -c Release
 dotnet test tests/Geohash.Tests.csproj --filter "FullyQualifiedName~PolygonHasher"
 dotnet pack src/Geohash.csproj -c Release
+dotnet pack adapter/Geohash.NetTopologySuite.csproj -c Release
 dotnet run --project playground
 ```
 
@@ -308,8 +333,10 @@ Running the tests needs the .NET 9 runtime. The playground, and so the whole sol
   only skips the exact test for cells well inside a row. Both paths must return the same set.
 - `PolygonHasher`: `Contains` tests edges against the open cell, `Intersects` against the closed cell. A block without edges is all
   inside or all outside. Bounding grids of 32,768 cells or more run in parallel; result and progress rules must not depend on that.
-- `PolygonHasher`, date line: validity is checked on the unwrapped ring. The scan runs once per 360 degree shifted copy; copies are not cut,
-  because the grid ends at ±180. `PolygonHasherDateLineTests` compares with the same shape at longitude 0.
+- `GeoPolygon`, date line: the constructor makes the longitudes continuous (182 instead of -178) and checks validity on that form. Nothing is
+  cut. `PolygonHasher` scans grid columns past ±180 and wraps the column index only when it encodes. If the polygon stays within ±180,
+  the grid ends there. `PolygonHasherDateLineTests` compares with the same shape at longitude 0.
+- `PolygonTopology`: decide with the exact `Orientation`, never with a rounded area or distance. It must agree with NTS `IsValid`.
 - Long loops check the cancellation token, also while filling an edge-free block.
 - Progress is strictly increasing and sends 1.0 exactly once on every successful path, also for an empty polygon.
 - Rented arrays go back to `ArrayPool` in `finally`.
@@ -319,7 +346,8 @@ Running the tests needs the .NET 9 runtime. The playground, and so the whole sol
 
 ## Known problems
 
-- `PolygonHasher` has no support for polygons around a pole (trap 11).
+- A ring around a pole needs an explicit edge along the pole (trap 11).
+- `GeoPolygon` checks a ring of a million vertices slower than NTS does, and needs more memory for it.
 - The XML comment of `GetPrecisionForRadius` promises 15 to 60 cells (trap 5).
 - `docs/playground-heart.png` shows the enum name from 2.x.
 
@@ -329,5 +357,6 @@ Running the tests needs the .NET 9 runtime. The playground, and so the whole sol
 - Do not weaken a test to make a change pass. Compare results with brute force or geometry, not with stored output of the new code.
 - For a performance change, first show that the result sets are identical, then measure time and allocation before and after.
 - Public API change: update the XML comments, this file, `README.md`, the C# text generated in `playground/Pages/Home.razor`, and the version.
+- `src/Geohash.csproj` stays without package references. Change its version together with the version of the adapter, and publish both.
 - `README.md` is shown on nuget.org: use absolute URLs and no inline HTML.
 - In both documents the `csharp` blocks must compile as one program and match their `text` blocks. Run them after an edit.

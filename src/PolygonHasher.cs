@@ -1,8 +1,6 @@
-using NetTopologySuite.Geometries;
 using System;
 using System.Buffers;
 using System.Collections.Generic;
-using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,8 +8,8 @@ using System.Threading.Tasks;
 namespace Geohash
 {
     /// <summary>
-    /// Generates geohashes covering a polygon. Handles antimeridian-crossing polygons,
-    /// including non-convex ones and ones with holes.
+    /// Generates geohashes covering a polygon. The grid continues past the date line, so a polygon that crosses it
+    /// needs no split.
     /// </summary>
     public class PolygonHasher
     {
@@ -48,15 +46,6 @@ namespace Geohash
             }
         }
 
-        private readonly struct PolygonGridInfo
-        {
-            public int PolyIndex { get; init; }
-            public int StartLatIdx { get; init; }
-            public int EndLatIdx { get; init; }
-            public int StartLngIdx { get; init; }
-            public int EndLngIdx { get; init; }
-        }
-
         private readonly struct Block
         {
             public readonly int Lat0, Lat1, Lng0, Lng1;
@@ -74,17 +63,14 @@ namespace Geohash
         /// <summary>
         /// Generates geohashes covering the specified polygon.
         /// </summary>
-        /// <param name="polygon">
-        /// Longitudes within ±180, latitudes within ±90. An edge that spans more than 180 degrees of longitude is
-        /// read as crossing the antimeridian. The polygon must be valid once such edges are followed across it.
-        /// </param>
+        /// <param name="polygon">The area to cover. It can cross the date line.</param>
         /// <param name="geohashPrecision">1–12; each level multiplies the cell count by 32.</param>
         /// <param name="geohashInclusionCriteria">Whether cells must be fully contained or just intersecting.</param>
         /// <param name="progress">Reports 0.0 to 1.0; updates throttled to 1% increments.</param>
         /// <param name="cancellationToken">Token to cancel the operation.</param>
         /// <returns>Set of geohash strings covering the polygon.</returns>
         public HashSet<string> GetHashes(
-            Polygon polygon,
+            GeoPolygon polygon,
             int geohashPrecision,
             GeohashInclusionCriteria geohashInclusionCriteria = GeohashInclusionCriteria.Contains,
             IProgress<double>? progress = null,
@@ -112,28 +98,6 @@ namespace Geohash
                 return new HashSet<string>(StringComparer.Ordinal);
             }
 
-            bool hasJump = ValidateGeographicCoordinatesAndDetectJump(polygon);
-
-            List<Polygon>? splitPolys = null;
-            Polygon? singlePoly = null;
-
-            if (!hasJump)
-            {
-                if (!polygon.IsValid)
-                    throw new ArgumentException("Polygon must be valid.", nameof(polygon));
-                singlePoly = polygon;
-            }
-            else if (polygon.EnvelopeInternal.Width >= 360.0 && polygon.IsValid)
-            {
-                // From -180 to 180, for example the whole world as one rectangle.
-                singlePoly = polygon;
-            }
-            else
-            {
-                // Raw coordinates of a crossing polygon can look self-intersecting: validity is checked after unwrapping.
-                splitPolys = UnwrapAcrossAntimeridian(polygon);
-            }
-
             int totalBits = 5 * geohashPrecision;
             int latBits = totalBits >> 1;
             int lngBits = (totalBits + 1) >> 1;
@@ -142,51 +106,22 @@ namespace Geohash
             double latStep = 180.0 / (1L << latBits);
             double lngStep = 360.0 / (1L << lngBits);
 
-            int polyCount = singlePoly != null ? 1 : splitPolys!.Count;
-            Span<PolygonGridInfo> infosStack = polyCount <= 4 ? stackalloc PolygonGridInfo[polyCount] : default;
-            PolygonGridInfo[]? infosHeap = polyCount > 4 ? new PolygonGridInfo[polyCount] : null;
-            Span<PolygonGridInfo> polyInfos = polyCount <= 4 ? infosStack : infosHeap;
-            int infoCount = 0;
-            long totalCells = 0;
-
-            for (int pIdx = 0; pIdx < polyCount; pIdx++)
+            double minLng = polygon.MinX - lngStep * 0.5;
+            double maxLng = polygon.MaxX + lngStep * 0.5;
+            if (polygon.MinX >= -180.0 && polygon.MaxX <= 180.0)
             {
-                Polygon poly = singlePoly ?? splitPolys![pIdx];
-                var env = poly.EnvelopeInternal;
-
-                double minLng = Math.Max(env.MinX - lngStep * 0.5, -180.0);
-                double maxLng = Math.Min(env.MaxX + lngStep * 0.5, 180.0);
-                double minLat = Math.Max(env.MinY - latStep * 0.5, -90.0);
-                double maxLat = Math.Min(env.MaxY + latStep * 0.5, 90.0);
-
-                if (minLng > maxLng || minLat > maxLat)
-                    continue;
-
-                int startLatIdx = Math.Max(-halfLat, (int)Math.Floor(minLat / latStep));
-                int endLatIdx = Math.Min(halfLat, (int)Math.Ceiling(maxLat / latStep));
-                int startLngIdx = Math.Max(-halfLng, (int)Math.Floor(minLng / lngStep));
-                int endLngIdx = Math.Min(halfLng, (int)Math.Ceiling(maxLng / lngStep));
-
-                if (endLatIdx <= startLatIdx || endLngIdx <= startLngIdx)
-                    continue;
-
-                totalCells += (long)(endLatIdx - startLatIdx) * (endLngIdx - startLngIdx);
-                polyInfos[infoCount++] = new PolygonGridInfo
-                {
-                    PolyIndex = pIdx,
-                    StartLatIdx = startLatIdx,
-                    EndLatIdx = endLatIdx,
-                    StartLngIdx = startLngIdx,
-                    EndLngIdx = endLngIdx
-                };
+                minLng = Math.Max(minLng, -180.0);
+                maxLng = Math.Min(maxLng, 180.0);
             }
 
-            if (totalCells == 0)
-            {
-                progress?.Report(1.0);
-                return new HashSet<string>(StringComparer.Ordinal);
-            }
+            double minLat = Math.Max(polygon.MinY - latStep * 0.5, -90.0);
+            double maxLat = Math.Min(polygon.MaxY + latStep * 0.5, 90.0);
 
+            int startLatIdx = (int)Math.Floor(minLat / latStep);
+            int endLatIdx = (int)Math.Ceiling(maxLat / latStep);
+            int startLngIdx = (int)Math.Floor(minLng / lngStep);
+            int endLngIdx = (int)Math.Ceiling(maxLng / lngStep);
+            long totalCells = (long)(endLatIdx - startLatIdx) * (endLngIdx - startLngIdx);
             int estCap = totalCells > 1_500_000 ? 1_000_000 : (int)Math.Max(16, totalCells);
             var results = new HashSet<string>(estCap, StringComparer.Ordinal);
 
@@ -195,49 +130,31 @@ namespace Geohash
             object? progressSync = progress != null ? new object() : null;
             bool checkContains = geohashInclusionCriteria == GeohashInclusionCriteria.Contains;
 
-            for (int i = 0; i < infoCount; i++)
+            Edge[] allEdges = ExtractEdges(polygon, out int edgeCount);
+            try
             {
-                ref readonly PolygonGridInfo info = ref polyInfos[i];
-                cancellationToken.ThrowIfCancellationRequested();
-
-                Polygon poly = singlePoly ?? splitPolys![info.PolyIndex];
-                Edge[] allEdges = ExtractEdges(poly, out int edgeCount);
-                try
+                if (totalCells >= 32_768 && Environment.ProcessorCount > 1)
                 {
-                    if (edgeCount == 0)
-                    {
-                        if (progress != null)
-                        {
-                            long area = (long)(info.EndLatIdx - info.StartLatIdx) * (info.EndLngIdx - info.StartLngIdx);
-                            ReportProgressCells(progress, progressSync!, ref completedCells, ref lastReportedPercent, totalCells, area);
-                        }
-                        continue;
-                    }
-
-                    long polyCells = (long)(info.EndLatIdx - info.StartLatIdx) * (info.EndLngIdx - info.StartLngIdx);
-
-                    if (polyCells >= 32_768 && Environment.ProcessorCount > 1)
-                    {
-                        ProcessPolygonParallel(
-                            in info, allEdges, edgeCount, geohashPrecision, checkContains,
-                            latStep, lngStep, halfLat, halfLng, results,
-                            progress, progressSync, ref completedCells, ref lastReportedPercent, totalCells,
-                            cancellationToken);
-                    }
-                    else
-                    {
-                        ProcessSubtree(
-                            info.StartLatIdx, info.EndLatIdx, info.StartLngIdx, info.EndLngIdx,
-                            allEdges, edgeCount, geohashPrecision, checkContains,
-                            latStep, lngStep, halfLat, halfLng, results, null,
-                            progress, progressSync, ref completedCells, ref lastReportedPercent, totalCells,
-                            cancellationToken);
-                    }
+                    ProcessPolygonParallel(
+                        startLatIdx, endLatIdx, startLngIdx, endLngIdx,
+                        allEdges, edgeCount, geohashPrecision, checkContains,
+                        latStep, lngStep, halfLat, halfLng, results,
+                        progress, progressSync, ref completedCells, ref lastReportedPercent, totalCells,
+                        cancellationToken);
                 }
-                finally
+                else
                 {
-                    ArrayPool<Edge>.Shared.Return(allEdges);
+                    ProcessSubtree(
+                        startLatIdx, endLatIdx, startLngIdx, endLngIdx,
+                        allEdges, edgeCount, geohashPrecision, checkContains,
+                        latStep, lngStep, halfLat, halfLng, results, null,
+                        progress, progressSync, ref completedCells, ref lastReportedPercent, totalCells,
+                        cancellationToken);
                 }
+            }
+            finally
+            {
+                ArrayPool<Edge>.Shared.Return(allEdges);
             }
 
             if (progress != null && lastReportedPercent < 100)
@@ -250,7 +167,7 @@ namespace Geohash
         }
 
         private static void ProcessPolygonParallel(
-            in PolygonGridInfo info,
+            int startLat, int endLat, int startLng, int endLng,
             Edge[] allEdges,
             int edgeCount,
             int precision,
@@ -267,7 +184,7 @@ namespace Geohash
             long totalCells,
             CancellationToken cancellationToken)
         {
-            int totalRows = info.EndLatIdx - info.StartLatIdx;
+            int totalRows = endLat - startLat;
             int stripCount = Math.Min(totalRows, Math.Max(Environment.ProcessorCount * 4, 16));
             int rowsPerStrip = (totalRows + stripCount - 1) / stripCount;
 
@@ -275,11 +192,6 @@ namespace Geohash
             long sharedCompleted = completedCells;
             int sharedLastPercent = lastReportedPercent;
             var parallelOptions = new ParallelOptions { CancellationToken = cancellationToken };
-
-            int startLat = info.StartLatIdx;
-            int endLat = info.EndLatIdx;
-            int startLng = info.StartLngIdx;
-            int endLng = info.EndLngIdx;
 
             Parallel.For(0, stripCount, parallelOptions,
                 static () => new List<string>(256),
@@ -320,6 +232,7 @@ namespace Geohash
         {
             // Zero-allocation stack-resident quadtree stack (max depth for p=12 is 30 => <= 91 entries).
             Span<Block> stack = stackalloc Block[128];
+            uint lngMask = (uint)halfLng * 2 - 1; // columns past the date line continue on the other side
             int sp = 0;
 
             Span<int> smallEdgeBuf = stackalloc int[512];
@@ -360,7 +273,7 @@ namespace Geohash
 
                     if (b.EdgeCount == 0)
                     {
-                        double cx = (b.Lng0 + b.Lng1) * (lngStep * 0.5);
+                        double cx = ((double)b.Lng0 + b.Lng1) * (lngStep * 0.5);
                         double cy = (b.Lat0 + b.Lat1) * (latStep * 0.5);
 
                         if (PointInPolygon(cx, cy, allEdges, allEdgeCount))
@@ -376,7 +289,7 @@ namespace Geohash
                                         if (((ln - b.Lng0) & 1023) == 0)
                                             cancellationToken.ThrowIfCancellationRequested();
 
-                                        resultSet.Add(Geohasher.EncodeFromGrid(uLat, (uint)(ln + halfLng), precision));
+                                        resultSet.Add(Geohasher.EncodeFromGrid(uLat, (uint)(ln + halfLng) & lngMask, precision));
                                     }
                                 }
                             }
@@ -391,7 +304,7 @@ namespace Geohash
                                         if (((ln - b.Lng0) & 1023) == 0)
                                             cancellationToken.ThrowIfCancellationRequested();
 
-                                        resultList!.Add(Geohasher.EncodeFromGrid(uLat, (uint)(ln + halfLng), precision));
+                                        resultList!.Add(Geohasher.EncodeFromGrid(uLat, (uint)(ln + halfLng) & lngMask, precision));
                                     }
                                 }
                             }
@@ -408,7 +321,7 @@ namespace Geohash
                         {
                             string h = Geohasher.EncodeFromGrid(
                                 (uint)(b.Lat0 + halfLat),
-                                (uint)(b.Lng0 + halfLng),
+                                (uint)(b.Lng0 + halfLng) & lngMask,
                                 precision);
                             if (resultSet != null) resultSet.Add(h);
                             else resultList!.Add(h);
@@ -453,7 +366,7 @@ namespace Geohash
 
                                 if (include)
                                 {
-                                    string h = Geohasher.EncodeFromGrid(uLat, (uint)(ln + halfLng), precision);
+                                    string h = Geohasher.EncodeFromGrid(uLat, (uint)(ln + halfLng) & lngMask, precision);
                                     if (resultSet != null) resultSet.Add(h);
                                     else resultList!.Add(h);
                                 }
@@ -606,43 +519,20 @@ namespace Geohash
             return inside;
         }
 
-        private static Edge[] ExtractEdges(Polygon polygon, out int edgeCount)
+        private static Edge[] ExtractEdges(GeoPolygon polygon, out int edgeCount)
         {
-            int totalVertices = polygon.ExteriorRing.CoordinateSequence.Count;
-            int holeCount = polygon.NumInteriorRings;
-            for (int h = 0; h < holeCount; h++)
-                totalVertices += polygon.GetInteriorRingN(h).CoordinateSequence.Count;
+            double[] x = polygon.X, y = polygon.Y;
+            Edge[] edges = ArrayPool<Edge>.Shared.Rent(x.Length);
+            edgeCount = 0;
+            for (int r = 0; r + 1 < polygon.RingStart.Length; r++)
+            {
+                int end = polygon.RingStart[r + 1];
+                for (int i = polygon.RingStart[r], j = end - 1; i < end; j = i++)
+                    edges[edgeCount++] = new Edge(x[j], y[j], x[i], y[i]);
+            }
 
-            Edge[] edges = ArrayPool<Edge>.Shared.Rent(Math.Max(totalVertices, 16));
-            int count = 0;
-
-            AppendRingEdges(polygon.ExteriorRing.CoordinateSequence, edges, ref count);
-            for (int h = 0; h < holeCount; h++)
-                AppendRingEdges(polygon.GetInteriorRingN(h).CoordinateSequence, edges, ref count);
-
-            edgeCount = count;
             return edges;
         }
-
-        private static void AppendRingEdges(CoordinateSequence seq, Edge[] edges, ref int count)
-        {
-            int n = seq.Count;
-            if (n < 2) return;
-
-            double prevX = seq.GetX(0);
-            double prevY = seq.GetY(0);
-
-            for (int i = 1; i < n; i++)
-            {
-                double x = seq.GetX(i);
-                double y = seq.GetY(i);
-                if (x != prevX || y != prevY)
-                    edges[count++] = new Edge(prevX, prevY, x, y);
-                prevX = x;
-                prevY = y;
-            }
-        }
-
         private static void ReportProgressCells(
             IProgress<double> progress,
             object progressSync,
@@ -666,131 +556,6 @@ namespace Geohash
                     progress.Report(percent / 100.0);
                 }
             }
-        }
-
-        private static bool ValidateGeographicCoordinatesAndDetectJump(Polygon polygon)
-        {
-            bool hasJump = ValidateRing(polygon.ExteriorRing.CoordinateSequence, polygon);
-            int holeCount = polygon.NumInteriorRings;
-            for (int h = 0; h < holeCount; h++)
-                hasJump |= ValidateRing(polygon.GetInteriorRingN(h).CoordinateSequence, polygon);
-            return hasJump;
-
-            static bool ValidateRing(CoordinateSequence seq, Polygon poly)
-            {
-                bool jump = false;
-                int n = seq.Count;
-                double prevX = 0;
-                for (int i = 0; i < n; i++)
-                {
-                    double x = seq.GetX(i);
-                    double y = seq.GetY(i);
-
-                    if (!GeographicMath.IsFinite(x) || !GeographicMath.IsFinite(y))
-                        throw new ArgumentException("Polygon coordinates must be finite.", nameof(polygon));
-
-                    if (y < -90.0 || y > 90.0)
-                        throw new ArgumentException("Polygon latitude must be between -90 and 90.", nameof(polygon));
-
-                    if (x < -180.0 || x > 180.0)
-                        throw new ArgumentException(
-                            "Polygon longitude must be between -180 and 180. " +
-                            "Represent antimeridian crossings using coordinates within that range.",
-                            nameof(polygon));
-
-                    if (i > 0 && Math.Abs(x - prevX) > 180.0)
-                        jump = true;
-
-                    prevX = x;
-                }
-                return jump;
-            }
-        }
-
-        // ---------- Antimeridian handling ----------
-
-        /// <summary>
-        /// Makes the longitudes continuous (182 instead of -178) and returns one copy per 360 degree shift that
-        /// overlaps [-180, 180]. The copies are not cut: the grid ends at ±180, so the scan ignores the rest.
-        /// </summary>
-        private static List<Polygon> UnwrapAcrossAntimeridian(Polygon polygon)
-        {
-            var factory = polygon.Factory ?? GeometryFactory.Default;
-            Coordinate[] shell = polygon.ExteriorRing.Coordinates;
-            Coordinate[][] holes = polygon.InteriorRings.Select(h => h.Coordinates).ToArray();
-
-            bool closed = TryGetUnwrapOffsets(shell, out double[] shellOffsets);
-            var (shellMin, shellMax) = GetLongitudeRange(shell, shellOffsets);
-
-            var holeOffsets = new double[holes.Length][];
-            for (int h = 0; h < holes.Length; h++)
-            {
-                closed &= TryGetUnwrapOffsets(holes[h], out holeOffsets[h]);
-
-                // Move the hole into the same 360 degree range as the shell.
-                var (holeMin, holeMax) = GetLongitudeRange(holes[h], holeOffsets[h]);
-                double align = 360.0 * Math.Ceiling((shellMin - (holeMin + holeMax) * 0.5) / 360.0);
-                for (int i = 0; i < holeOffsets[h].Length; i++)
-                    holeOffsets[h][i] += align;
-            }
-
-            if (!closed)
-            {
-                // The ring goes once around a pole, so there is no unwrapped form. Read the coordinates as planar.
-                if (!polygon.IsValid)
-                    throw new ArgumentException("Polygon must be valid.", nameof(polygon));
-                return new List<Polygon> { polygon };
-            }
-
-            if (!CreateCopy(0.0).IsValid)
-                throw new ArgumentException(
-                    "Polygon must be valid. Edges that span more than 180 degrees of longitude were read as crossing the antimeridian.",
-                    nameof(polygon));
-
-            var copies = new List<Polygon>(2);
-            double firstShift = 360.0 * Math.Ceiling((-180.0 - shellMax) / 360.0);
-            for (double shift = firstShift; shellMin + shift < 180.0; shift += 360.0)
-            {
-                // A copy that only touches the seam has no area on this side.
-                if (shellMax + shift > -180.0)
-                    copies.Add(CreateCopy(shift));
-            }
-            return copies;
-
-            Polygon CreateCopy(double shift) => factory.CreatePolygon(
-                CreateRing(shell, shellOffsets, shift),
-                holes.Select((h, i) => CreateRing(h, holeOffsets[i], shift)).ToArray());
-
-            // Offset and shift are added first: where they cancel out, the original longitude stays exact.
-            LinearRing CreateRing(Coordinate[] ring, double[] offsets, double shift) => factory.CreateLinearRing(
-                ring.Select((c, i) => new Coordinate(c.X + (offsets[i] + shift), c.Y)).ToArray());
-        }
-
-        /// <summary>Returns false if the unwrapped ring does not end where it started.</summary>
-        private static bool TryGetUnwrapOffsets(Coordinate[] ring, out double[] offsets)
-        {
-            offsets = new double[ring.Length];
-            double offset = 0.0;
-            for (int i = 1; i < ring.Length; i++)
-            {
-                double diff = ring[i].X - ring[i - 1].X;
-                if (diff > 180.0) offset -= 360.0;
-                else if (diff < -180.0) offset += 360.0;
-                offsets[i] = offset;
-            }
-            return offset == 0.0;
-        }
-
-        private static (double Min, double Max) GetLongitudeRange(Coordinate[] ring, double[] offsets)
-        {
-            double min = double.PositiveInfinity, max = double.NegativeInfinity;
-            for (int i = 0; i < ring.Length; i++)
-            {
-                double x = ring[i].X + offsets[i];
-                min = Math.Min(min, x);
-                max = Math.Max(max, x);
-            }
-            return (min, max);
         }
     }
 }

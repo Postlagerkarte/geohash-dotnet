@@ -2,7 +2,6 @@
 @using System.Diagnostics
 @using System.Globalization
 @using System.Text
-@using NetTopologySuite.Geometries
 @inject IJSRuntime JS
 @implements IAsyncDisposable
 
@@ -307,7 +306,6 @@
     private static readonly RadiusHasher Radius = new();
     private static readonly PolygonHasher PolyHasher = new();
     private static readonly GeohashCompressor Compressor = new();
-    private static readonly GeometryFactory Geo = new();
 
     private IJSObjectReference? _mod;
     private DotNetObjectReference<Home>? _self;
@@ -919,18 +917,19 @@
         await Js("drawPolygon", flat);
     }
 
-    private Polygon BuildPolygon()
-    {
-        var coords = _polyPoints!.Select(p => new Coordinate(p.Lng, p.Lat)).ToArray();
-        return Geo.CreatePolygon(coords);
-    }
+    private GeoPolygon BuildPolygon() =>
+        new(_polyPoints!.Select(p => new GeoPoint(p.Lat, PlaygroundGeo.WrapLongitude(p.Lng))));
 
-    private static int PickPolygonPrecision(Polygon poly, double targetCells)
+    // From the drawn points: their longitudes stay continuous across the date line.
+    private BoundingBox PolygonBox() => new(
+        _polyPoints!.Min(p => p.Lat), _polyPoints!.Min(p => p.Lng),
+        _polyPoints!.Max(p => p.Lat), _polyPoints!.Max(p => p.Lng));
+
+    private static int PickPolygonPrecision(BoundingBox box, double targetCells)
     {
-        var env = poly.EnvelopeInternal;
-        double midLat = (env.MinY + env.MaxY) / 2.0;
-        double areaM2 = env.Width * 111_195.0 * Math.Max(0.05, Math.Cos(midLat * Math.PI / 180.0))
-                      * env.Height * 111_195.0;
+        double midLat = box.CenterLat;
+        double areaM2 = box.Width * 111_195.0 * Math.Max(0.05, Math.Cos(midLat * Math.PI / 180.0))
+                      * box.Height * 111_195.0;
 
         int best = 1;
         for (int p = 1; p <= 9; p++)
@@ -946,16 +945,16 @@
     {
         if (_polyPoints is null || _mod is null) { RefreshSnippet(); return; }
 
-        Polygon poly;
+        GeoPolygon poly;
         try { poly = BuildPolygon(); }
-        catch (Exception ex) { ShowToast($"NetTopologySuite rejected that ring: <b>{ex.Message}</b>"); return; }
+        catch (ArgumentException ex) { ShowToast($"The library said no: <b>{ex.Message}</b>"); return; }
 
-        int p = _polyAutoPrecision ? PickPolygonPrecision(poly, 5_000) : _polyManualPrecision;
+        var box = PolygonBox();
+        int p = _polyAutoPrecision ? PickPolygonPrecision(box, 5_000) : _polyManualPrecision;
         _polyEffectivePrecision = p;
 
-        var env = poly.EnvelopeInternal;
-        var (cw, ch) = RadiusHasher.GetCellSizeMeters(p, (env.MinY + env.MaxY) / 2);
-        double estimate = env.Width * 111_195.0 * env.Height * 111_195.0 / (cw * ch);
+        var (cw, ch) = RadiusHasher.GetCellSizeMeters(p, box.CenterLat);
+        double estimate = box.Width * 111_195.0 * box.Height * 111_195.0 / (cw * ch);
         if (estimate > 70_000)
         {
             ShowToast($"≈ <b>{PlaygroundGeo.Num((long)estimate)}</b> candidate cells — that's benchmark territory, not browser territory. Try a lower precision.", info: true);
@@ -1025,7 +1024,7 @@
             }
 
             if (fit)
-                await Js("fitBounds", env.MinY, env.MinX, env.MaxY, env.MaxX);
+                await Js("fitBounds", box.MinLat, box.MinLng, box.MaxLat, box.MaxLng);
         });
 
         RefreshStats();
@@ -1272,10 +1271,9 @@
         }
 
         var p0 = _polyPoints[0];
-        sb.AppendLine("var zone = new GeometryFactory().CreatePolygon(new[] {");
-        sb.AppendLine($"    new Coordinate({Fmt(p0.Lng)}, {Fmt(p0.Lat)}),");
+        sb.AppendLine("var zone = new GeoPolygon(new[] {");
+        sb.AppendLine($"    new GeoPoint({Fmt(p0.Lat)}, {Fmt(PlaygroundGeo.WrapLongitude(p0.Lng))}),");
         sb.AppendLine($"    /* … {_polyPoints.Count - 2} more vertices … */");
-        sb.AppendLine($"    new Coordinate({Fmt(p0.Lng)}, {Fmt(p0.Lat)}),");
         sb.AppendLine("});");
         sb.AppendLine();
         sb.AppendLine($"var cells = polygonHasher.GetHashes(zone, {_polyEffectivePrecision},");

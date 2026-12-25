@@ -101,8 +101,8 @@ public static class PlaygroundGeo
     }
 
     /// <summary>
-    /// A loop around the Fiji archipelago. Longitudes intentionally run past 180°
-    /// — the library splits antimeridian-crossing polygons automatically.
+    /// A loop around the Fiji archipelago. Longitudes intentionally run past 180° so the map
+    /// draws one shape; <see cref="WrapLongitude"/> gives the values that the library takes.
     /// </summary>
     public static List<(double Lat, double Lng)> Fiji() => new()
     {
@@ -110,6 +110,10 @@ public static class PlaygroundGeo
         (-18.2, 182.1), (-19.7, 181.3), (-20.3, 179.5), (-19.9, 177.4),
         (-18.5, 176.2), (-16.8, 176.0), (-15.4, 176.6),
     };
+
+    /// <summary>Longitude in [-180, 180), for points on any copy of the world map.</summary>
+    public static double WrapLongitude(double lng) =>
+        lng >= -180.0 && lng < 180.0 ? lng : lng - 360.0 * Math.Floor((lng + 180.0) / 360.0);
 
     // ── Formatting (invariant culture; the app ships with InvariantGlobalization) ──
 
