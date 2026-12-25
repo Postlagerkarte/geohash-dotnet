@@ -24,6 +24,8 @@
     <PackageIcon>icon.png</PackageIcon>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>geohash;geo;spatial;gis;polygon;geofencing;nettopologysuite;nts;efcore;entity-framework-core;dotnet;csharp</PackageTags>
+    <PackageReleaseNotes>First release. Since version 4, geohash-dotnet has no dependencies, and the support for NetTopologySuite polygons is in this package.
+How to upgrade: https://github.com/postlagerkarte/geohash-dotnet/blob/master/docs/upgrading-to-4.md</PackageReleaseNotes>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
   </PropertyGroup>

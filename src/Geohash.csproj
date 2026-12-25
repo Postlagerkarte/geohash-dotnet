@@ -23,6 +23,12 @@
     <PackageIcon>icon.png</PackageIcon>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>geohash;geofence;geofencing;geospatial;geo;spatial;gis;location;nearby;proximity;radius-search;polygon;point-in-polygon;delivery-zone;store-locator;spatial-index;haversine;distance;antimeridian;geojson;dotnet;csharp</PackageTags>
+    <PackageReleaseNotes>Version 4 has breaking changes. Geohashes and neighbors are the same as in 2.3.0 and 3.0.0.
+- New: ZoneIndex finds the zones that contain a point, in memory.
+- New: GeoPolygon. Polygons work across the date line and around the poles, also with holes.
+- Breaking: NetTopologySuite is no longer a dependency. To keep using its polygons, install geohash-dotnet.NetTopologySuite.
+- Breaking: PolygonHasher needs the inclusion criteria, RadiusHasher needs a precision, and input checks are stricter.
+How to upgrade: https://github.com/postlagerkarte/geohash-dotnet/blob/master/docs/upgrading-to-4.md</PackageReleaseNotes>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
   </PropertyGroup>
