@@ -115,34 +115,6 @@ namespace Geohash.Tests
             Assert.Equal(1.0, reports[reports.Count - 1]);
         }
 
-        [Fact]
-        public void NtsAdapter_GetHashes_ForwardsMaxCandidateCells()
-        {
-            Polygon ntsSquare = _factory.CreatePolygon(new[]
-            {
-                new Coordinate(13.0, 52.0),
-                new Coordinate(13.0, 53.0),
-                new Coordinate(14.0, 53.0),
-                new Coordinate(14.0, 52.0),
-                new Coordinate(13.0, 52.0)
-            });
-
-            var aoore = Assert.Throws<ArgumentOutOfRangeException>(
-                () => _sut.GetHashes(ntsSquare, 4, GeohashInclusionCriteria.Intersects, maxCandidateCells: 0));
-            Assert.Equal("maxCandidateCells", aoore.ParamName);
-
-            var ae = Assert.Throws<ArgumentException>(
-                () => _sut.GetHashes(ntsSquare, 5, GeohashInclusionCriteria.Intersects, maxCandidateCells: 10));
-            Assert.Equal("maxCandidateCells", ae.ParamName);
-
-            HashSet<string> expected = _sut.GetHashes(
-                ntsSquare.ToGeoPolygon(), 5, GeohashInclusionCriteria.Intersects, maxCandidateCells: 100_000);
-            HashSet<string> actual = _sut.GetHashes(
-                ntsSquare, 5, GeohashInclusionCriteria.Intersects, maxCandidateCells: 100_000);
-
-            Assert.Equal(expected, actual);
-        }
-
         private sealed class SynchronousProgress : IProgress<double>
         {
             private readonly Action<double> _handler;

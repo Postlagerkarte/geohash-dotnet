@@ -18,7 +18,7 @@
   ],
   "rules": [
     "Always pass coordinates in (latitude, longitude) order, including new GeoPoint(latitude, longitude). Swap (x = longitude, y = latitude) when reading GeoJSON, WKT, or NetTopologySuite.",
-    "Version 4 uses GeoPolygon and top-level GeohashInclusionCriteria, not NetTopologySuite types. For NetTopologySuite polygons, add geohash-dotnet.NetTopologySuite and call ntsPolygon.ToGeoPolygon().",
+    "Version 4 uses GeoPolygon and top-level GeohashInclusionCriteria, not NetTopologySuite types.",
     "Use ZoneIndex<TKey> for in-memory point-in-polygon geofencing across many zones; it is exact, thread-safe, handles holes, poles, and the date line, and needs no geohash cells.",
     "Never call RadiusHasher.GetPrecisionForRadius per query against a fixed-length database column. Use one constant precision P when encoding rows and querying GetHashes, then filter results with RadiusHasher.GetDistanceMeters or polygon.Contains.",
     "Do not pass GeohashCompressor.Compress output into an exact-match WHERE geohash IN (...) query on a fixed-length column; compressed sets have mixed lengths and require testing all prefixes of a point's hash.",

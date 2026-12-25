@@ -48,8 +48,15 @@ Then continue with the next section.
 
 ## From 3.0.0
 
-- `PolygonHasher` takes a `GeoPolygon`, and NetTopologySuite is no longer installed with this package. To keep your
-  NetTopologySuite polygons, run `dotnet add package geohash-dotnet.NetTopologySuite` and recompile.
+- `PolygonHasher` takes a `GeoPolygon`, and NetTopologySuite is no longer a dependency. Convert a NetTopologySuite `Polygon`
+  by swapping `(X = longitude, Y = latitude)` to `GeoPoint(latitude, longitude)`:
+  ```cs
+  static GeoPoint[] ToPoints(NetTopologySuite.Geometries.LineString ring) =>
+      ring.Coordinates.Select(c => new GeoPoint(c.Y, c.X)).ToArray();
+
+  static GeoPolygon ToGeoPolygon(NetTopologySuite.Geometries.Polygon polygon) =>
+      new(ToPoints(polygon.ExteriorRing), polygon.InteriorRings.Select(ToPoints));
+  ```
 - Replace `PolygonHasher.GeohashInclusionCriteria` with `GeohashInclusionCriteria`. The values are the same.
 - The criteria are required, as described for 2.x.
 - `RadiusHasher.GetHashes` always needs a precision. The old automatic choice is
@@ -59,7 +66,7 @@ Then continue with the next section.
   ```cs
   foreach (var (id, ntsPolygon) in LoadStoredPolygons())
   {
-      try { _ = ntsPolygon.ToGeoPolygon(); }
+      try { _ = ToGeoPolygon(ntsPolygon); }
       catch (ArgumentException ex) { logger.LogWarning("Zone {Id}: {Message}", id, ex.Message); }
   }
   ```

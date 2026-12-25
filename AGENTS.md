@@ -15,12 +15,11 @@ If a document and `src/` disagree, `src/` is right.
 | `src/Geohash.csproj` | Package metadata and version. Packs `README.md`, `icon.png`, `SKILL.md` and `references/api.md`; a new skill file needs its own line there |
 | `skills/geohash-dotnet/SKILL.md` | Short instructions for coding agents, shipped in the package. Tools look for this folder name |
 | `skills/geohash-dotnet/references/api.md` | Complete reference for users of the package: signatures, exceptions, traps, recipes. Shipped next to `SKILL.md` |
-| `adapter/` | Package `geohash-dotnet.NetTopologySuite`: the only place outside the tests that uses NTS. Own version and README |
 | `docs/` | Images for the README, articles (`nearby-search-misses-results.md`, `exact-polygons-dateline-poles.md`), `zones-from-geojson.md` (GeoJSON recipe linked from the README), and `upgrading-to-4.md`: what changed for users of each older version. Not in the package |
-| `tests/` | xUnit, `net8.0;net9.0` (473 tests on each target). `TypicalUsageTests.cs` compares whole use cases with brute-force answers. NTS is the reference for `GeoPolygon`; older polygon tests go through the adapter |
+| `tests/` | xUnit, `net8.0;net9.0` (467 tests on each target). `TypicalUsageTests.cs` compares whole use cases with brute-force answers. NTS is the reference for `GeoPolygon`; older polygon tests convert NTS polygons with `NetTopologySuiteTestExtensions` |
 | `benchmarks/` | BenchmarkDotNet v0.14.0 suite (`net9.0`, `[MemoryDiagnoser]`) comparing `ZoneIndex` with NetTopologySuite `STRtree` + `PreparedGeometry` and naive loops, plus primitives and coverings |
 | `playground/` | Blazor WebAssembly demo, `net10.0`, uses `src/` by project reference |
-| `.github/workflows/ci.yml` | GitHub Actions CI: builds, runs tests (`net8.0` and `net9.0`), and packs both NuGet packages on pushes and pull requests |
+| `.github/workflows/ci.yml` | GitHub Actions CI: builds, runs tests (`net8.0` and `net9.0`), and packs the NuGet package on pushes and pull requests |
 | `.github/workflows/playground.yml` | Deploys the playground and publishes `llms.txt` (`SKILL.md`) / `llms-full.txt` (`api.md`) on a push to `master` that touches `playground/`, `src/`, or `skills/` |
 | `azure-pipelines.yml` | Azure Pipelines: builds the solution and runs the tests on `master` and on pull requests |
 | `SECURITY.md` | Security and vulnerability reporting policy |
@@ -33,7 +32,6 @@ dotnet build src/Geohash.csproj -c Release
 dotnet test tests/Geohash.Tests.csproj -c Release
 dotnet test tests/Geohash.Tests.csproj --filter "FullyQualifiedName~PolygonHasher"
 dotnet pack src/Geohash.csproj -c Release
-dotnet pack adapter/Geohash.NetTopologySuite.csproj -c Release
 dotnet run -c Release --project benchmarks -- --filter "*" --job short
 dotnet run --project playground
 ```
@@ -89,8 +87,7 @@ Running the tests on all target frameworks needs the .NET 8 and .NET 9 runtimes 
 - For a performance change, first show that the result sets are identical, then measure time and allocation before and after.
 - Public API change: update the XML comments, `api.md`, `SKILL.md`, `README.md`, the C# text generated in `playground/Pages/Home.razor`, and
   the version. A change of behavior, limits or exceptions belongs in `api.md` too. Update this file if the layout or an invariant changes.
-- `src/Geohash.csproj` stays without package references. Change its version together with the version of the adapter, and publish both.
-  `api.md` names the version too.
+- `src/Geohash.csproj` stays without package references. `api.md` names the version too.
 - `README.md` is shown on nuget.org: use absolute URLs and no inline HTML.
 - `README.md` explains use cases to people and has only one two-line code example, on purpose. Do not add more: code belongs in `SKILL.md`, `api.md` and `docs/`.
 - In `api.md` the `csharp` blocks must compile as one program and match their `text` blocks. Run them after an edit.

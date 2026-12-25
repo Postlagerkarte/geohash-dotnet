@@ -17,7 +17,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\src\Geohash.csproj" />
-    <ProjectReference Include="..\adapter\Geohash.NetTopologySuite.csproj" />
   </ItemGroup>
 
 </Project>

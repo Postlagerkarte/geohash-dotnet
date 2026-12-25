@@ -234,17 +234,6 @@ namespace Geohash.Tests
             }));
         }
 
-        [Theory, MemberData(nameof(Cases))]
-        public void NetTopologySuitePolygons_CanGoAroundAPoleToo(GeohashInclusionCriteria criteria, int pole)
-        {
-            var points = new[] { P(pole * 60, 0), P(pole * 65, 90), P(pole * 60, 180), P(pole * 65, -90) };
-            var polygon = new Polygon(new LinearRing(
-                points.Append(points[0]).Select(p => new Coordinate(p.Longitude, p.Latitude)).ToArray()));
-            var cells = _hasher.GetHashes(polygon, 3, criteria);
-            Assert.True(cells.SetEquals(_hasher.GetHashes(new GeoPolygon(points), 3, criteria)));
-            Assert.Contains(_geohasher.Encode(pole * 89.9, 33, 3), cells);
-        }
-
         // ---------- Helpers ----------
 
         private static GeoPoint P(double latitude, double longitude) => new GeoPoint(latitude, longitude);

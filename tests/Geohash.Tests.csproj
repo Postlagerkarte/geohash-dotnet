@@ -17,11 +17,11 @@
 			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
 			<PrivateAssets>all</PrivateAssets>
 		</PackageReference>
+		<PackageReference Include="NetTopologySuite" Version="2.6.0" />
 	</ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\src\Geohash.csproj" />
-    <ProjectReference Include="..\adapter\Geohash.NetTopologySuite.csproj" />
   </ItemGroup>
 
 </Project>

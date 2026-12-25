@@ -88,7 +88,7 @@ namespace Geohash.Tests
         public void SelfIntersectingPolygonAcrossTheDateLine_Throws()
         {
             var bowTie = MoveToDateLine(Shape(new[] { (-2.0, -2.0), (2, 2), (2, -2), (-2, 2) }));
-            Assert.Equal("polygon", Assert.Throws<ArgumentException>(() => _sut.GetHashes(bowTie, 3, GeohashInclusionCriteria.Contains)).ParamName);
+            Assert.Equal("exteriorRing", Assert.Throws<ArgumentException>(() => _sut.GetHashes(bowTie, 3, GeohashInclusionCriteria.Contains)).ParamName);
         }
 
         [Fact]

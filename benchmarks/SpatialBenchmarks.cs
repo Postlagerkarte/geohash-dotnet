@@ -59,7 +59,7 @@ public class SpatialBenchmarks
 
             Polygon ntsPolygon = CreateStarNtsPolygon(
                 rng, centerLat, centerLng, baseRadius, baseRadius * lngScale, vertices);
-            GeoPolygon geoPolygon = ntsPolygon.ToGeoPolygon();
+            GeoPolygon geoPolygon = ToGeoPolygon(ntsPolygon);
 
             _ntsZones10k[i] = (i, ntsPolygon);
             _geoZones10k[i] = (i, geoPolygon);
@@ -85,14 +85,12 @@ public class SpatialBenchmarks
         VerifyAgreement(_zoneIndex10k, _ntsTree10k, _geoZones10k, _queryLat, _queryLng);
 
         // 300-vertex city polygon (~30 km across around Berlin, ~39k cells at precision 7).
-        _cityPolygon300 = CreateStarNtsPolygon(
-            rng, centerLat: 52.52, centerLng: 13.40, latRadius: 0.137, lngRadius: 0.225, vertices: 300)
-            .ToGeoPolygon();
+        _cityPolygon300 = ToGeoPolygon(CreateStarNtsPolygon(
+            rng, centerLat: 52.52, centerLng: 13.40, latRadius: 0.137, lngRadius: 0.225, vertices: 300));
 
         // 2,000-vertex country polygon (~700 km across in Central Europe, ~18k cells at precision 5).
-        _countryPolygon2000 = CreateStarNtsPolygon(
-            rng, centerLat: 48.0, centerLng: 10.0, latRadius: 3.15, lngRadius: 4.70, vertices: 2_000)
-            .ToGeoPolygon();
+        _countryPolygon2000 = ToGeoPolygon(CreateStarNtsPolygon(
+            rng, centerLat: 48.0, centerLng: 10.0, latRadius: 3.15, lngRadius: 4.70, vertices: 2_000));
 
         _cityCellsP7 = _polygonHasher.GetHashes(_cityPolygon300, 7, GeohashInclusionCriteria.Intersects);
     }
@@ -242,6 +240,20 @@ public class SpatialBenchmarks
         }
 
         return matches;
+    }
+
+    private static GeoPolygon ToGeoPolygon(Polygon polygon)
+    {
+        static GeoPoint[] ToPoints(LineString ring)
+        {
+            CoordinateSequence seq = ring.CoordinateSequence;
+            var points = new GeoPoint[seq.Count];
+            for (int i = 0; i < points.Length; i++)
+                points[i] = new GeoPoint(seq.GetY(i), seq.GetX(i));
+            return points;
+        }
+
+        return new GeoPolygon(ToPoints(polygon.ExteriorRing), polygon.InteriorRings.Select(ToPoints));
     }
 
     private static Polygon CreateStarNtsPolygon(

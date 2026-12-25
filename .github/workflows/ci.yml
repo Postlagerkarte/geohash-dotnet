@@ -28,7 +28,5 @@ jobs:
       - name: Run tests
         run: dotnet test tests/Geohash.Tests.csproj -c Release --no-build
 
-      - name: Pack NuGet packages
-        run: |
-          dotnet pack src/Geohash.csproj -c Release --no-build
-          dotnet pack adapter/Geohash.NetTopologySuite.csproj -c Release --no-build
+      - name: Pack NuGet package
+        run: dotnet pack src/Geohash.csproj -c Release --no-build

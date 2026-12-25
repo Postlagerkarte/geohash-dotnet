@@ -100,8 +100,6 @@ looks for skills. It is also in the NuGet package, but agents usually do not loo
 
 - It runs on .NET Core 3.0 and later, including .NET 8+, but not on .NET Framework. It has no dependencies.
 - It runs inside your application. There is no service to call and no API key.
-- If you use NetTopologySuite, add
-  [geohash-dotnet.NetTopologySuite](https://www.nuget.org/packages/geohash-dotnet.NetTopologySuite).
 
 ## More
 

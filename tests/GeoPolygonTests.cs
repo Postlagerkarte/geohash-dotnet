@@ -74,18 +74,6 @@ namespace Geohash.Tests
             Assert.Throws<ArgumentException>(() => new GeoPolygon(Array.Empty<GeoPoint>(), new[] { Square(0, 0, 1, 1) }));
         }
 
-        [Fact]
-        public void Adapter_NamesItsOwnArgument()
-        {
-            var bowTie = new Polygon(new LinearRing(new[]
-            {
-                new Coordinate(0, 0), new Coordinate(2, 2), new Coordinate(2, 0), new Coordinate(0, 2), new Coordinate(0, 0),
-            }));
-            var e = Assert.Throws<ArgumentException>(() => bowTie.ToGeoPolygon());
-            Assert.Equal("polygon", e.ParamName);
-            Assert.DoesNotContain("exteriorRing", e.Message);
-        }
-
         // ---------- Validity ----------
 
         [Theory]

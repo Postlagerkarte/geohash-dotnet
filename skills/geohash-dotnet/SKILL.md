@@ -10,7 +10,6 @@ description: Use when writing or reviewing C# / .NET code that uses the NuGet pa
 Code written from memory is often for an older version. In version 4:
 
 - Polygons are `GeoPolygon`, built from `GeoPoint(latitude, longitude)`. They are not NetTopologySuite polygons.
-- For NetTopologySuite polygons add the package `geohash-dotnet.NetTopologySuite` (same namespace) and call `ntsPolygon.ToGeoPolygon()`.
 - `GeohashInclusionCriteria` is a top-level enum, not nested in `PolygonHasher`.
 - `PolygonHasher.GetHashes` requires the criteria argument. The old default was `Contains`.
 - `RadiusHasher.GetHashes` requires a precision.
@@ -102,7 +101,7 @@ exceeded (pass a higher value only if you intentionally need a larger covering).
   query: for 1,500 m it returns 7 at the equator and 6 in Berlin.
 - `GeohashCompressor` output in an `IN` list. Its hashes have mixed lengths: compare them with every prefix of the point's hash.
 - Longitude first. GeoJSON, WKT and NetTopologySuite use that order, this library does not. A swapped polygon is usually accepted
-  and lies somewhere else. `ToGeoPolygon()` swaps for you.
+  and lies somewhere else.
 - `GeohashInclusionCriteria.Contains` for a shape smaller than a cell: the result is empty. With larger shapes it leaves out the
   points near the edge. Use `Intersects` if no point may be missed.
 - No exact check after `Intersects`. The cells extend beyond the shape.

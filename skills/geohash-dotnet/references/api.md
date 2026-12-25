@@ -6,7 +6,6 @@ Human introduction: [README.md](https://github.com/postlagerkarte/geohash-dotnet
 
 - Package `geohash-dotnet`; namespace `Geohash`; assembly `Geohash.dll`; targets `netstandard2.1;net8.0` (trim and AOT compatible on .NET 8+, no `unsafe` code, no .NET Framework).
 - No dependencies, no configuration, no I/O. Polygons are `Geohash.GeoPolygon`.
-- For NetTopologySuite (NTS) polygons add the package `geohash-dotnet.NetTopologySuite`. Same namespace `Geohash`, two extension methods.
 - `Geohasher`, `RadiusHasher`, `PolygonHasher` and `GeohashCompressor` have a parameterless constructor and no instance state. Share one
   instance (DI: singleton) across threads. `GeoPolygon` and `ZoneIndex` are immutable and can be shared too.
 - Units: degrees (`double`) for coordinates, meters for radius and distance. "Precision" = hash length, 1 to 12.
@@ -102,16 +101,6 @@ public readonly record struct BoundingBox(double MinLat, double MinLng, double M
     public bool Contains(double latitude, double longitude);                // borders included
     public bool Intersects(in BoundingBox other);                           // touching counts
 }
-
-// Package geohash-dotnet.NetTopologySuite
-public static class NetTopologySuiteExtensions
-{
-    public static GeoPolygon ToGeoPolygon(this NetTopologySuite.Geometries.Polygon polygon);
-    public static HashSet<string> GetHashes(this PolygonHasher hasher, NetTopologySuite.Geometries.Polygon polygon,
-        int geohashPrecision, GeohashInclusionCriteria geohashInclusionCriteria,
-        IProgress<double>? progress = null, CancellationToken cancellationToken = default,
-        long maxCandidateCells = 10_000_000);
-}
 ```
 
 `Precision` is a static class with `int` constants named by approximate cell size: `Size_km_5000x5000` = 1, `Size_km_1250x625` = 2,
@@ -157,7 +146,6 @@ Cell size, width x height at the equator; multiply the width by cos(latitude):
 | `ZoneIndex`: empty polygon | Counts, but never matches |
 | `ZoneIndex`: the same key several times | Allowed, for zones with several parts. `Find` returns it once |
 | `ZoneIndex.Find` and `Contains`: coordinates | Like `GeoPolygon.Contains`; no match is an empty list |
-| `ToGeoPolygon` and `GetHashes` for NTS polygons: polygon not valid | `ArgumentException` for `polygon` |
 | `PolygonHasher`: empty polygon | Empty set |
 | `Compress`: collection null | `ArgumentNullException` |
 | `Compress`: null or empty items | Skipped |
@@ -189,7 +177,7 @@ Cell size, width x height at the equator; multiply the width by cos(latitude):
     -180 to 180 goes around the world only if the ring is not valid otherwise. If both are valid, as in (0, -180), (0, 180), (60, 0),
     the constructor throws: add a point at longitude 0 on the edge for the line around the world, or use trap 11 for the pole.
 10. Date line, polygons: `GeoPolygon` handles crossing polygons, also non-convex ones and ones with holes (recipe 4). NTS does
-    not: `IsValid` and `Covers` of an NTS polygon can be wrong for the same shape, so use `ToGeoPolygon().Contains`. A polygon that
+    not: `IsValid` and `Covers` of an NTS polygon can be wrong for the same shape, so use `GeoPolygon.Contains`. A polygon that
     only touches the date line does not get the touching cells on the other side. A polygon around the whole world cannot have a hole
     across the longitude where it starts and ends: use two polygons.
 11. Poles: a ring around a pole needs no points on the pole: (-70, -120), (-70, 0), (-70, 120) contains the South Pole. The pole on the
