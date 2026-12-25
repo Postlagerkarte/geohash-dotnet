@@ -20,7 +20,9 @@ It targets .NET Standard 2.1, so it runs on .NET Core 3.0 and later, but not on 
 already work with [NetTopologySuite](https://github.com/NetTopologySuite/NetTopologySuite) polygons, add the small package
 `geohash-dotnet.NetTopologySuite` too.
 
-If a coding agent writes your code, point it to
+If a coding agent writes your code: the package contains a short skill for it, `skills/geohash-dotnet/SKILL.md`. Agents do not
+find it on their own. Copy it to your repository, for example with the tool
+[dotnet-package-skills](https://www.nuget.org/packages/dotnet-package-skills), or point the agent to
 [AGENTS.md](https://github.com/postlagerkarte/geohash-dotnet/blob/master/AGENTS.md).
 
 ## One problem, start to finish

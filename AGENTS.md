@@ -342,7 +342,8 @@ recipe 2. For a single polygon call `GeoPolygon.Contains`; it is fast also with 
 | `src/` | The library: `Geohasher`, `RadiusHasher`, `PolygonHasher`, `GeoPolygon`, `ZoneIndex`, `GeohashCompressor`, `BoundingBox`, `Precision`, enums |
 | `src/PolygonPlane.cs` | Lays out the rings of a `GeoPolygon` with continuous longitudes; date line, poles, copies of holes |
 | `src/PolygonTopology.cs` | Validity check for `GeoPolygon` and the exact orientation test |
-| `src/Geohash.csproj` | Package metadata and version. Packs `README.md` and `icon.png` from the root |
+| `src/Geohash.csproj` | Package metadata and version. Packs `README.md`, `icon.png` and the skill |
+| `skills/geohash-dotnet/SKILL.md` | Short instructions for coding agents, shipped in the package. Tools look for this folder name |
 | `adapter/` | Package `geohash-dotnet.NetTopologySuite`: the only place outside the tests that uses NTS. Own version and README |
 | `tests/` | xUnit, `net9.0`. `TypicalUsageTests.cs` compares whole use cases with brute-force answers. NTS is the reference for `GeoPolygon`; older polygon tests go through the adapter |
 | `playground/` | Blazor WebAssembly demo, `net10.0`, uses `src/` by project reference |
@@ -405,7 +406,9 @@ Running the tests needs the .NET 9 runtime. The playground, and so the whole sol
 - `src/` must compile for `netstandard2.1`: no newer runtime APIs. Nullable is on and unsafe code is allowed.
 - Do not weaken a test to make a change pass. Compare results with brute force or geometry, not with stored output of the new code.
 - For a performance change, first show that the result sets are identical, then measure time and allocation before and after.
-- Public API change: update the XML comments, this file, `README.md`, the C# text generated in `playground/Pages/Home.razor`, and the version.
+- Public API change: update the XML comments, this file, `SKILL.md`, `README.md`, the C# text generated in `playground/Pages/Home.razor`, and the version.
 - `src/Geohash.csproj` stays without package references. Change its version together with the version of the adapter, and publish both.
 - `README.md` is shown on nuget.org: use absolute URLs and no inline HTML.
 - In both documents the `csharp` blocks must compile as one program and match their `text` blocks. Run them after an edit.
+- `SKILL.md`: each `csharp` block is a program of its own, with the results in comments. Keep the file short. It is for what a model
+  gets wrong or cannot know, not for a complete reference.
