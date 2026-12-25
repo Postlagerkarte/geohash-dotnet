@@ -10,8 +10,8 @@ using System.Threading.Tasks;
 namespace Geohash
 {
     /// <summary>
-    /// Generates geohashes covering a polygon. Handles antimeridian-crossing polygons
-    /// by splitting them into valid longitude ranges before processing.
+    /// Generates geohashes covering a polygon. Handles antimeridian-crossing polygons,
+    /// including non-convex ones and ones with holes.
     /// </summary>
     public class PolygonHasher
     {
@@ -74,7 +74,10 @@ namespace Geohash
         /// <summary>
         /// Generates geohashes covering the specified polygon.
         /// </summary>
-        /// <param name="polygon">Must be valid; antimeridian-crossing polygons are automatically split.</param>
+        /// <param name="polygon">
+        /// Longitudes within ±180, latitudes within ±90. An edge that spans more than 180 degrees of longitude is
+        /// read as crossing the antimeridian. The polygon must be valid once such edges are followed across it.
+        /// </param>
         /// <param name="geohashPrecision">1–12; each level multiplies the cell count by 32.</param>
         /// <param name="geohashInclusionCriteria">Whether cells must be fully contained or just intersecting.</param>
         /// <param name="progress">Reports 0.0 to 1.0; updates throttled to 1% increments.</param>
@@ -109,31 +112,26 @@ namespace Geohash
                 return new HashSet<string>(StringComparer.Ordinal);
             }
 
-            if (!polygon.IsValid)
-                throw new ArgumentException("Polygon must be valid.", nameof(polygon));
-
             bool hasJump = ValidateGeographicCoordinatesAndDetectJump(polygon);
 
             List<Polygon>? splitPolys = null;
             Polygon? singlePoly = null;
 
-            var origEnv = polygon.EnvelopeInternal;
-            if (!hasJump && origEnv.MinX >= -180.0 && origEnv.MaxX <= 180.0)
+            if (!hasJump)
             {
+                if (!polygon.IsValid)
+                    throw new ArgumentException("Polygon must be valid.", nameof(polygon));
                 singlePoly = polygon;
             }
-            else if (origEnv.Width >= 360.0)
+            else if (polygon.EnvelopeInternal.Width >= 360.0 && polygon.IsValid)
             {
+                // From -180 to 180, for example the whole world as one rectangle.
                 singlePoly = polygon;
             }
             else
             {
-                splitPolys = SplitAntimeridian(polygon);
-                if (splitPolys.Count == 0)
-                {
-                    progress?.Report(1.0);
-                    return new HashSet<string>(StringComparer.Ordinal);
-                }
+                // Raw coordinates of a crossing polygon can look self-intersecting: validity is checked after unwrapping.
+                splitPolys = UnwrapAcrossAntimeridian(polygon);
             }
 
             int totalBits = 5 * geohashPrecision;
@@ -711,167 +709,88 @@ namespace Geohash
 
         // ---------- Antimeridian handling ----------
 
-        private static List<Polygon> SplitAntimeridian(Polygon original)
+        /// <summary>
+        /// Makes the longitudes continuous (182 instead of -178) and returns one copy per 360 degree shift that
+        /// overlaps [-180, 180]. The copies are not cut: the grid ends at ±180, so the scan ignores the rest.
+        /// </summary>
+        private static List<Polygon> UnwrapAcrossAntimeridian(Polygon polygon)
         {
-            var factory = original.Factory ?? GeometryFactory.Default;
+            var factory = polygon.Factory ?? GeometryFactory.Default;
+            Coordinate[] shell = polygon.ExteriorRing.Coordinates;
+            Coordinate[][] holes = polygon.InteriorRings.Select(h => h.Coordinates).ToArray();
 
-            try
+            bool closed = TryGetUnwrapOffsets(shell, out double[] shellOffsets);
+            var (shellMin, shellMax) = GetLongitudeRange(shell, shellOffsets);
+
+            var holeOffsets = new double[holes.Length][];
+            for (int h = 0; h < holes.Length; h++)
             {
-                var unwrappedShell = UnwrapRing(original.ExteriorRing.Coordinates);
-                var unwrappedHoles = original.InteriorRings
-                    .Select(h => UnwrapRing(h.Coordinates))
-                    .ToArray();
+                closed &= TryGetUnwrapOffsets(holes[h], out holeOffsets[h]);
 
-                double shellMinX = unwrappedShell.Min(c => c.X);
-                double shellMaxX = unwrappedShell.Max(c => c.X);
-
-                for (int i = 0; i < unwrappedHoles.Length; i++)
-                    unwrappedHoles[i] = AlignHoleToShell(unwrappedHoles[i], shellMinX, shellMaxX);
-
-                var unwrappedPoly = factory.CreatePolygon(
-                    factory.CreateLinearRing(unwrappedShell),
-                    unwrappedHoles.Select(factory.CreateLinearRing).ToArray());
-
-                var results = new List<Polygon>();
-
-                if (shellMinX < -180 || shellMaxX > 180)
-                {
-                    double splitLon = shellMaxX > 180 ? 180 : -180;
-
-                    var leftHalf = CreateHalfPlane(factory, -1000, splitLon);
-                    var rightHalf = CreateHalfPlane(factory, splitLon, 1000);
-
-                    foreach (var poly in ExtractPolygons(SafeIntersection(unwrappedPoly, leftHalf)))
-                    {
-                        if (NormalizePolygon(poly, factory) is { } normalized)
-                            results.Add(normalized);
-                    }
-                    foreach (var poly in ExtractPolygons(SafeIntersection(unwrappedPoly, rightHalf)))
-                    {
-                        if (NormalizePolygon(poly, factory) is { } normalized)
-                            results.Add(normalized);
-                    }
-                }
-                else
-                {
-                    if (NormalizePolygon(unwrappedPoly, factory) is { } normalized)
-                        results.Add(normalized);
-                }
-
-                return results.Where(p => !p.IsEmpty && p.IsValid).ToList();
+                // Move the hole into the same 360 degree range as the shell.
+                var (holeMin, holeMax) = GetLongitudeRange(holes[h], holeOffsets[h]);
+                double align = 360.0 * Math.Ceiling((shellMin - (holeMin + holeMax) * 0.5) / 360.0);
+                for (int i = 0; i < holeOffsets[h].Length; i++)
+                    holeOffsets[h][i] += align;
             }
-            catch
+
+            if (!closed)
             {
-                return new List<Polygon> { original };
+                // The ring goes once around a pole, so there is no unwrapped form. Read the coordinates as planar.
+                if (!polygon.IsValid)
+                    throw new ArgumentException("Polygon must be valid.", nameof(polygon));
+                return new List<Polygon> { polygon };
             }
+
+            if (!CreateCopy(0.0).IsValid)
+                throw new ArgumentException(
+                    "Polygon must be valid. Edges that span more than 180 degrees of longitude were read as crossing the antimeridian.",
+                    nameof(polygon));
+
+            var copies = new List<Polygon>(2);
+            double firstShift = 360.0 * Math.Ceiling((-180.0 - shellMax) / 360.0);
+            for (double shift = firstShift; shellMin + shift < 180.0; shift += 360.0)
+            {
+                // A copy that only touches the seam has no area on this side.
+                if (shellMax + shift > -180.0)
+                    copies.Add(CreateCopy(shift));
+            }
+            return copies;
+
+            Polygon CreateCopy(double shift) => factory.CreatePolygon(
+                CreateRing(shell, shellOffsets, shift),
+                holes.Select((h, i) => CreateRing(h, holeOffsets[i], shift)).ToArray());
+
+            // Offset and shift are added first: where they cancel out, the original longitude stays exact.
+            LinearRing CreateRing(Coordinate[] ring, double[] offsets, double shift) => factory.CreateLinearRing(
+                ring.Select((c, i) => new Coordinate(c.X + (offsets[i] + shift), c.Y)).ToArray());
         }
 
-        private static Polygon CreateHalfPlane(GeometryFactory factory, double minX, double maxX)
+        /// <summary>Returns false if the unwrapped ring does not end where it started.</summary>
+        private static bool TryGetUnwrapOffsets(Coordinate[] ring, out double[] offsets)
         {
-            return factory.CreatePolygon(new[]
+            offsets = new double[ring.Length];
+            double offset = 0.0;
+            for (int i = 1; i < ring.Length; i++)
             {
-                new Coordinate(minX, -90),
-                new Coordinate(minX, 90),
-                new Coordinate(maxX, 90),
-                new Coordinate(maxX, -90),
-                new Coordinate(minX, -90)
-            });
+                double diff = ring[i].X - ring[i - 1].X;
+                if (diff > 180.0) offset -= 360.0;
+                else if (diff < -180.0) offset += 360.0;
+                offsets[i] = offset;
+            }
+            return offset == 0.0;
         }
 
-        private static Coordinate[] UnwrapRing(Coordinate[] coords)
+        private static (double Min, double Max) GetLongitudeRange(Coordinate[] ring, double[] offsets)
         {
-            if (coords.Length == 0) return coords;
-
-            var result = new Coordinate[coords.Length];
-            result[0] = new Coordinate(coords[0]);
-            double offset = 0;
-
-            for (int i = 1; i < coords.Length; i++)
+            double min = double.PositiveInfinity, max = double.NegativeInfinity;
+            for (int i = 0; i < ring.Length; i++)
             {
-                double diff = coords[i].X - coords[i - 1].X;
-                if (diff > 180) offset -= 360;
-                else if (diff < -180) offset += 360;
-                result[i] = new Coordinate(coords[i].X + offset, coords[i].Y);
+                double x = ring[i].X + offsets[i];
+                min = Math.Min(min, x);
+                max = Math.Max(max, x);
             }
-
-            return result;
-        }
-
-        private static Coordinate[] AlignHoleToShell(Coordinate[] holeCoords, double shellMinX, double shellMaxX)
-        {
-            double holeMinX = holeCoords.Min(c => c.X);
-            double holeMaxX = holeCoords.Max(c => c.X);
-
-            double shift = 0;
-            if (holeMinX < shellMinX - 180) shift = 360;
-            else if (holeMaxX > shellMaxX + 180) shift = -360;
-
-            return shift == 0
-                ? holeCoords
-                : holeCoords.Select(c => new Coordinate(c.X + shift, c.Y)).ToArray();
-        }
-
-        private static Geometry? SafeIntersection(Geometry? a, Geometry? b)
-        {
-            try
-            {
-                if (a == null || b == null || a.IsEmpty || b.IsEmpty) return null;
-                var cleanA = a.IsValid ? a : a.Buffer(0);
-                var cleanB = b.IsValid ? b : b.Buffer(0);
-                return cleanA.Intersection(cleanB);
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        private static Polygon? NormalizePolygon(Polygon? poly, GeometryFactory factory)
-        {
-            if (poly == null || poly.IsEmpty) return null;
-
-            try
-            {
-                var env = poly.EnvelopeInternal;
-                double shift = 0;
-                if (env.MinX < -180) shift = 360;
-                else if (env.MaxX > 180) shift = -360;
-                if (shift == 0) return poly;
-
-                var shellCoords = poly.ExteriorRing.Coordinates
-                    .Select(c => new Coordinate(c.X + shift, c.Y))
-                    .ToArray();
-
-                var holes = poly.InteriorRings
-                    .Select(h => factory.CreateLinearRing(
-                        h.Coordinates.Select(c => new Coordinate(c.X + shift, c.Y)).ToArray()))
-                    .ToArray();
-
-                return factory.CreatePolygon(factory.CreateLinearRing(shellCoords), holes);
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        private static IEnumerable<Polygon> ExtractPolygons(Geometry? geometry)
-        {
-            if (geometry == null || geometry.IsEmpty)
-                yield break;
-
-            switch (geometry)
-            {
-                case Polygon poly:
-                    yield return poly;
-                    break;
-
-                case GeometryCollection collection:
-                    for (int i = 0; i < collection.NumGeometries; i++)
-                        foreach (var p in ExtractPolygons(collection.GetGeometryN(i)))
-                            yield return p;
-                    break;
-            }
+            return (min, max);
         }
     }
 }

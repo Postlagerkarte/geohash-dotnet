@@ -110,7 +110,7 @@ Cell size, width x height at the equator; multiply the width by cos(latitude):
 | `RadiusHasher.GetHashes`: more grid cells to examine than `maxCandidateCells` | `ArgumentException` |
 | `RadiusHasher.GetHashes`: radius 0 | `Contains`: empty set. `Intersects`: the cell of the point (up to 4 cells if it is on a border) |
 | `PolygonHasher`: polygon null | `ArgumentNullException` |
-| `PolygonHasher`: NTS `IsValid` false, or a coordinate not finite or outside ±90 / ±180 | `ArgumentException` |
+| `PolygonHasher`: NTS `IsValid` false (after unwrapping, if it crosses the date line), or a coordinate not finite or outside ±90 / ±180 | `ArgumentException` |
 | `PolygonHasher`: empty polygon | Empty set |
 | `Compress`: collection null | `ArgumentNullException` |
 | `Compress`: null or empty items | Skipped |
@@ -139,9 +139,9 @@ Cell size, width x height at the equator; multiply the width by cos(latitude):
    and diagonals repeat east and west. Use a set if you need distinct cells.
 10. Date line, polygons: give coordinates within ±180. An edge that spans more than 180 degrees of longitude is read as crossing
     the date line. A rectangle from -100 to 100 therefore covers the Pacific side; add corners at longitude 0.
-11. Date line, polygons: `IsValid` is checked on the raw coordinates before the split, so some correct polygons that cross the
-    date line (with holes, or not convex) throw "Polygon must be valid." Split them first (recipe 4). `polygon.Covers` on such an
-    unsplit polygon is wrong too: test the point against the two parts. Circles have no such problem.
+11. Date line, polygons: `GetHashes` accepts crossing polygons directly, also non-convex ones and ones with holes. NTS does not
+    know the date line: `polygon.IsValid` can be false and `polygon.Covers` is wrong for the same object (recipe 4). Polygons
+    around a pole are not supported: such a ring is read as planar, or throws if it is not valid that way.
 12. Polygon edges are straight in degrees (planar), not great circles. Circles are exact on the sphere.
 13. Only `Polygon` is accepted. For a `MultiPolygon`, call once per part and union the sets. Holes are supported.
 14. `BoundingBox` methods do not wrap at the date line. Borders are included, so a border point is in two boxes, but `Encode`
@@ -244,48 +244,30 @@ Console.WriteLine(touched.SetEquals(touchedC.SelectMany(h => Expand(h, 7))));
 True
 ```
 
-### 4. Non-convex polygon across the date line
+### 4. Polygon across the date line
 
-Build the ring with longitudes that continue past 180 (182, not -178), cut it at 180, and shift the eastern part.
+Pass the raw coordinates to `GetHashes`. For the exact check, use a copy with longitudes from 0 to 360.
 
 ```csharp
-var wide = new Polygon(new LinearRing(new[]
+var pacific = new Polygon(new LinearRing(new[]
 {
-    new Coordinate(178, -19), new Coordinate(182, -19), new Coordinate(182, -16),
-    new Coordinate(180.5, -18), new Coordinate(179, -15), new Coordinate(178, -19),
+    new Coordinate(178, -19), new Coordinate(-178, -19), new Coordinate(-178, -16),
+    new Coordinate(-179.5, -18), new Coordinate(179, -15), new Coordinate(178, -19),
 }));
+HashSet<string> pacificCells = polygonHasher.GetHashes(pacific, 4, GeohashInclusionCriteria.Intersects);
 
-HashSet<string> HashAcrossDateLine(Polygon p, int precision, GeohashInclusionCriteria criteria)
-{
-    var result = new HashSet<string>();
-    foreach (double shift in new[] { 0.0, -360.0 })
-    {
-        var half = p.Factory.ToGeometry(shift == 0 ? new Envelope(0, 180, -90, 90) : new Envelope(180, 360, -90, 90));
-        Geometry part = p.Intersection(half);
-        for (int i = 0; i < part.NumGeometries; i++)
-        {
-            if (part.GetGeometryN(i) is not Polygon piece) continue;
-            var ring = (LinearRing r) => new LinearRing(
-                r.Coordinates.Select(c => new Coordinate(c.X + shift, c.Y)).ToArray());
-            var moved = new Polygon(ring((LinearRing)piece.ExteriorRing),
-                piece.Holes.Select(ring).ToArray());
-            result.UnionWith(polygonHasher.GetHashes(moved, precision, criteria));
-        }
-    }
-    return result;
-}
+static double East(double lng) => lng < 0 ? lng + 360 : lng;
+var continuous = new Polygon(new LinearRing(
+    pacific.Coordinates.Select(c => new Coordinate(East(c.X), c.Y)).ToArray()));
 
-Console.WriteLine(HashAcrossDateLine(wide, 4, GeohashInclusionCriteria.Intersects).Count);
+bool InPacific(double lat, double lng) =>
+    pacificCells.Contains(geohasher.Encode(lat, lng, 4)) && continuous.Covers(new Point(East(lng), lat));
 
-var raw = new Polygon(new LinearRing(wide.Coordinates
-    .Select(c => new Coordinate(c.X > 180 ? c.X - 360 : c.X, c.Y)).ToArray()));
-try { polygonHasher.GetHashes(raw, 4, GeohashInclusionCriteria.Intersects); }
-catch (ArgumentException e) { Console.WriteLine(e.Message); }
+Console.WriteLine($"{pacificCells.Count} {InPacific(-18.5, -179)} {InPacific(-16, -179.5)}");
 ```
 
 ```text
-189
-Polygon must be valid. (Parameter 'polygon')
+189 True False
 ```
 
 # Part 2: changing this repository
@@ -299,7 +281,7 @@ Polygon must be valid. (Parameter 'polygon')
 | `tests/` | xUnit, `net9.0`. `TypicalUsageTests.cs` compares whole use cases with brute-force answers |
 | `playground/` | Blazor WebAssembly demo, `net10.0`, uses `src/` by project reference |
 | `.github/workflows/playground.yml` | Deploys the playground on a push to `master` that touches `playground/` or `src/` |
-| `azure-pipelines.yml` | Not valid YAML (no `steps:`). Do not assume that CI runs the tests |
+| `azure-pipelines.yml` | Azure Pipelines: builds the solution and runs the tests on `master` and on pull requests |
 
 ## Commands
 
@@ -326,6 +308,8 @@ Running the tests needs the .NET 9 runtime. The playground, and so the whole sol
   only skips the exact test for cells well inside a row. Both paths must return the same set.
 - `PolygonHasher`: `Contains` tests edges against the open cell, `Intersects` against the closed cell. A block without edges is all
   inside or all outside. Bounding grids of 32,768 cells or more run in parallel; result and progress rules must not depend on that.
+- `PolygonHasher`, date line: validity is checked on the unwrapped ring. The scan runs once per 360 degree shifted copy; copies are not cut,
+  because the grid ends at ±180. `PolygonHasherDateLineTests` compares with the same shape at longitude 0.
 - Long loops check the cancellation token, also while filling an edge-free block.
 - Progress is strictly increasing and sends 1.0 exactly once on every successful path, also for an empty polygon.
 - Rented arrays go back to `ArrayPool` in `finally`.
@@ -335,10 +319,8 @@ Running the tests needs the .NET 9 runtime. The playground, and so the whole sol
 
 ## Known problems
 
-- `PolygonHasher` checks `IsValid` before the date line split (trap 11).
-- `PolygonHasher.SplitAntimeridian` has a `catch` that continues with the unsplit polygon and does not report the failure.
+- `PolygonHasher` has no support for polygons around a pole (trap 11).
 - The XML comment of `GetPrecisionForRadius` promises 15 to 60 cells (trap 5).
-- `azure-pipelines.yml` has no `steps:` key. No CI runs the tests, so run them yourself.
 - `docs/playground-heart.png` shows the enum name from 2.x.
 
 ## Working rules

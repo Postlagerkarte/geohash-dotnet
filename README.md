@@ -284,9 +284,8 @@ All classes can be shared between threads. `PolygonHasher.GetHashes` also accept
   Swap them in a polygon for Greenwich and you get cells in the Indian Ocean, without an error.
 - **`Encode` corrects its input.** Latitude 95 becomes 90, and longitude 190 becomes -170. NaN and infinity throw.
 - **Polygons and the date line.** If two consecutive corners are more than 180 degrees of longitude apart, the library
-  assumes that the edge crosses the date line. So for a rectangle from -100 to 100, add corners at longitude 0. Some
-  polygons that do cross the date line (with holes, or not convex) are rejected as invalid; split those at 180 degrees
-  first.
+  assumes that the edge crosses the date line. So for a rectangle from -100 to 100, add corners at longitude 0. Polygons
+  around a pole are not supported.
 - **One polygon at a time.** For a `MultiPolygon`, call `GetHashes` for each part and combine the sets.
 - **Memory.** One more character means about 32 times more cells. `RadiusHasher` refuses to examine more than 10 million
   cells unless you raise the limit. `PolygonHasher` has no limit.
