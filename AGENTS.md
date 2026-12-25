@@ -399,7 +399,8 @@ Running the tests needs the .NET 9 runtime. The playground, and so the whole sol
 ## Known problems
 
 - Holes that touch each other in a closed chain around a pole split the interior in two. `GeoPolygon` accepts them; the cells are right.
-- The playground loads its map from CARTO, which now returns tiles with the text "API KEY REQUIRED". It needs a key or another provider.
+- The playground map comes from OpenFreeMap: no key, but also no uptime guarantee. Its dark style names a few icons that do not exist, which
+  gives harmless console warnings. Without WebGL 2 the playground shows the cells without a map.
 
 ## Working rules
 

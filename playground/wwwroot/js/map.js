@@ -42,11 +42,7 @@ export function init(elId, dotnetRef) {
 
     L.control.zoom({ position: 'bottomright' }).addTo(map);
 
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-        subdomains: 'abcd',
-        maxZoom: 20,
-    }).addTo(map);
+    addBasemap();
 
     canvasRenderer = L.canvas({ padding: 0.3 });
     svgRenderer = L.svg({ padding: 0.3 });
@@ -91,6 +87,21 @@ export function init(elId, dotnetRef) {
 
     notifyView();
     window.__dbg = { map, layers }; // debug hook, harmless in production
+}
+
+// OpenFreeMap needs no key and no account. Without WebGL the cells are drawn on a plain background.
+function addBasemap() {
+    if (!L.maplibreGL || !document.createElement('canvas').getContext('webgl2')) return;
+
+    L.maplibreGL({
+        style: 'https://tiles.openfreemap.org/styles/dark',
+        attributionControl: {
+            customAttribution:
+                '<a href="https://openfreemap.org">OpenFreeMap</a> ' +
+                '<a href="https://www.openmaptiles.org/">&copy; OpenMapTiles</a> ' +
+                'Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+        },
+    }).addTo(map);
 }
 
 function notifyView() {
