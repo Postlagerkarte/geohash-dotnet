@@ -10,7 +10,7 @@ Describes version 4.0.0. If this file and `src/` disagree, `src/` is right.
 - No dependencies, no configuration, no I/O. Polygons are `Geohash.GeoPolygon`.
 - For NetTopologySuite (NTS) polygons add the package `geohash-dotnet.NetTopologySuite`. Same namespace `Geohash`, two extension methods.
 - `Geohasher`, `RadiusHasher`, `PolygonHasher` and `GeohashCompressor` have a parameterless constructor and no instance state. Share one
-  instance (DI: singleton) across threads. `GeoPolygon` is immutable and can be shared too.
+  instance (DI: singleton) across threads. `GeoPolygon` and `ZoneIndex` are immutable and can be shared too.
 - Units: degrees (`double`) for coordinates, meters for radius and distance. "Precision" = hash length, 1 to 12.
 - Static methods: `RadiusHasher.GetDistanceMeters`, `GetPrecisionForRadius`, `GetCellSizeMeters`. All others are instance methods.
 - Does not exist: async methods, a multi-polygon type, WKT or GeoJSON parsing, nearest-neighbor search, a decompress method, database integration.
@@ -22,7 +22,8 @@ Describes version 4.0.0. If this file and `src/` disagree, `src/` is right.
 |---|---|
 | Index key for a point | `Geohasher.Encode(lat, lng, P)` with one constant `P` for the whole column |
 | Points within a radius | `RadiusHasher.GetHashes(lat, lng, meters, P)`, query `IN`, then filter by `GetDistanceMeters` |
-| Points in a polygon | `PolygonHasher.GetHashes(polygon, P, GeohashInclusionCriteria.Intersects)`, then `polygon.Contains(lat, lng)` for edge cells |
+| Which zones contain a point (geofence, delivery zone) | `ZoneIndex<TKey>.Find(lat, lng)`: in memory, exact, no cells and no precision |
+| Points in a polygon, from a database | `PolygonHasher.GetHashes(polygon, P, GeohashInclusionCriteria.Intersects)`, then `polygon.Contains(lat, lng)` for edge cells |
 | Cells that need no exact check | `GeohashInclusionCriteria.Contains` |
 | Store or send a large covering | `GeohashCompressor.Compress`; lookups must then test prefixes |
 | Count per coarser cell | `GetParent`, or cut the string: `hash[..n]` |
@@ -77,6 +78,14 @@ public sealed class GeoPolygon                                              // i
     public IReadOnlyList<IReadOnlyList<GeoPoint>> Holes { get; }
     public bool IsEmpty { get; }
     public bool Contains(double latitude, double longitude);                // exact, borders included, knows the date line
+}
+
+public sealed class ZoneIndex<TKey> where TKey : notnull                    // immutable, in memory
+{
+    public ZoneIndex(IEnumerable<(TKey key, GeoPolygon polygon)> zones);
+    public int Count { get; }                                               // polygons, not different keys
+    public IReadOnlyList<TKey> Find(double latitude, double longitude);     // same result as GeoPolygon.Contains; input order
+    public bool Contains(double latitude, double longitude);                // in at least one zone; faster than Find
 }
 
 public class GeohashCompressor
@@ -140,6 +149,11 @@ Cell size, width x height at the equator; multiply the width by cos(latitude):
 | `new GeoPolygon`: ring open, clockwise or counterclockwise, repeated points | Accepted |
 | `GeoPolygon.Contains`: NaN or infinity | AOORE |
 | `GeoPolygon.Contains`: latitude outside ±90; longitude outside ±180 | `false`; wrapped |
+| `new ZoneIndex`: collection null | `ArgumentNullException` |
+| `new ZoneIndex`: a key or a polygon null | `ArgumentException` |
+| `ZoneIndex`: empty polygon | Counts, but never matches |
+| `ZoneIndex`: the same key several times | Allowed, for zones with several parts. `Find` returns it once |
+| `ZoneIndex.Find` and `Contains`: coordinates | Like `GeoPolygon.Contains`; no match is an empty list |
 | `ToGeoPolygon` and `GetHashes` for NTS polygons: polygon not valid | `ArgumentException` for `polygon` |
 | `PolygonHasher`: empty polygon | Empty set |
 | `Compress`: collection null | `ArgumentNullException` |
@@ -297,13 +311,35 @@ Console.WriteLine($"{pacificCells.Count} {pacific.Contains(-18.5, -179)} {pacifi
 189 True False
 ```
 
+### 5. Which zones contain this point
+
+```csharp
+var zoneIndex = new ZoneIndex<int>(new[]
+{
+    (1, zone), (2, pacific),
+    (3, new GeoPolygon(new GeoPoint[] { new(52.50, 13.35), new(52.50, 13.40), new(52.53, 13.40), new(52.53, 13.35) })),
+    (3, new GeoPolygon(new GeoPoint[] { new(48.80, 2.25), new(48.80, 2.42), new(48.91, 2.42), new(48.91, 2.25) })), // second part
+});
+
+string berlin = string.Join(",", zoneIndex.Find(52.5163, 13.3777)), paris = string.Join(",", zoneIndex.Find(48.8584, 2.2945));
+Console.WriteLine($"{berlin} | {paris} | {zoneIndex.Contains(0, 0)}");
+```
+
+```text
+1,3 | 3 | False
+```
+
+If the zones change, build a new index from the same `GeoPolygon` objects and replace the reference: that is cheap, creating the
+polygons is not. Do not use cells from `PolygonHasher` for this task: they are for databases. If the zones do not fit in memory, use
+recipe 2. For a single polygon call `GeoPolygon.Contains`; it is fast also with thousands of vertices.
+
 # Part 2: changing this repository
 
 ## Layout
 
 | Path | Content |
 |---|---|
-| `src/` | The library: `Geohasher`, `RadiusHasher`, `PolygonHasher`, `GeoPolygon`, `GeohashCompressor`, `BoundingBox`, `Precision`, enums |
+| `src/` | The library: `Geohasher`, `RadiusHasher`, `PolygonHasher`, `GeoPolygon`, `ZoneIndex`, `GeohashCompressor`, `BoundingBox`, `Precision`, enums |
 | `src/PolygonPlane.cs` | Lays out the rings of a `GeoPolygon` with continuous longitudes; date line, poles, copies of holes |
 | `src/PolygonTopology.cs` | Validity check for `GeoPolygon` and the exact orientation test |
 | `src/Geohash.csproj` | Package metadata and version. Packs `README.md` and `icon.png` from the root |
@@ -346,6 +382,10 @@ Running the tests needs the .NET 9 runtime. The playground, and so the whole sol
   ±95), outside the grid. Other holes are repeated too. So `X`, `Y` and `RingStart` can have more rings and a larger range than the
   polygon; only the part inside `MinX`..`MaxX` and `MinY`..`MaxY` counts. A closing edge must never be inside that part, or `Contains` loses
   cells. `PolygonAroundPoleTests` compares with the form that has an edge along the pole.
+- `GeoPolygon.Contains` goes over blocks of up to 16 edges. It may leave out a block only if the test of a single edge leaves out each edge
+  in it. The values of a block include the vertex before its first one.
+- `ZoneIndex` must return exactly the zones for which `GeoPolygon.Contains` is true, in input order. Its box test compares the same rounded
+  longitudes (x, x - 360, x + 360), so it needs no margin. `ZoneIndexTests` compares with a loop, `GeoPolygonTests` with NTS.
 - `PolygonTopology`: decide with the exact `Orientation`, never with a rounded area or distance. It must agree with NTS `IsValid`. It skips
   edge pairs only in a part of a ring that never turns back (`IsSimplePath`).
 - Long loops check the cancellation token, also while filling an edge-free block.

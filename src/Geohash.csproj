@@ -11,7 +11,7 @@
     <Version>4.0.0</Version>
     <Authors>Hans-Juergen Pavelka</Authors>
     <Company>Hans-Juergen Pavelka</Company>
-    <Description>Fast geohash library without dependencies for .NET with encode, decode, neighbors, polygon coverage, radius search, and compression.</Description>
+    <Description>Geohashes and geofencing for .NET without dependencies: encode, decode, neighbors, radius search, polygon coverage, compression, and an in-memory index that finds the zones that contain a point.</Description>
     <Copyright>Copyright (c) 2019-2026 Hans-Juergen Pavelka</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/postlagerkarte/geohash-dotnet</PackageProjectUrl>
@@ -20,7 +20,7 @@
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <PackageIcon>icon.png</PackageIcon>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageTags>geohash;geo;spatial;gis;location;polygon;radius;proximity;dotnet;csharp</PackageTags>
+    <PackageTags>geohash;geofence;geofencing;geo;spatial;gis;location;polygon;point-in-polygon;radius;proximity;dotnet;csharp</PackageTags>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
   </PropertyGroup>

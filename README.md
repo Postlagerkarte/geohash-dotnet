@@ -7,7 +7,9 @@ A geohash is a short string that names a rectangle on the Earth. `gcpuzg` is a p
 meters. Add a character and you get one of the 32 smaller rectangles inside it. Because it is only a string, any database
 can store it and index it.
 
-This library converts points, circles and polygons to geohashes in .NET. You can try it on a map in the
+This library converts points, circles and polygons to geohashes in .NET, for location searches in a database without
+spatial functions. It also does geofencing in memory: give it thousands of zones, and it tells you which ones contain a
+point ([step 8](https://github.com/postlagerkarte/geohash-dotnet/blob/master/README.md#8-many-zones-one-point)). You can try the geohash part on a map in the
 [browser playground](https://postlagerkarte.github.io/geohash-dotnet/).
 
 ```
@@ -240,6 +242,39 @@ True
 Small zones gain little, because the edge cells cannot merge. A large zone gains more: a synthetic city outline with 39,449
 cells became 3,365.
 
+### 8. Many zones, one point
+
+Cells are for the database. If your zones fit in memory and you only want to know which of them contain a point, you need
+no cells and no precision. Give the polygons to a `ZoneIndex` and ask:
+
+```csharp
+var shops = new ZoneIndex<string>(new[]
+{
+    ("café", zone),
+    ("pizza", new GeoPolygon(new GeoPoint[] { new(51.479, 0.000), new(51.479, 0.012), new(51.506, 0.012), new(51.506, 0.000) })),
+});
+
+foreach (var p in places.Skip(5).Append(places[1]))
+{
+    IReadOnlyList<string> found = shops.Find(p.Lat, p.Lng);
+    Console.WriteLine($"{p.Name}: {(found.Count == 0 ? "nobody delivers" : string.Join(" and ", found))}");
+}
+```
+
+```text
+Maze Hill station: café and pizza
+Blackheath station: nobody delivers
+The O2: pizza
+Cutty Sark: café
+```
+
+The answer is exact, also on borders, across the date line and at the poles. The key can be any type, for example a database
+id. The index cannot be changed: if a zone changes, build a new one from the same polygons.
+
+With 10,000 zones of 30 to 300 corners across Europe, building the index took 15 ms on a laptop, and one lookup took 0.3 µs.
+Asking each polygon in a loop took 113 µs. The index helps if most zones are far away from the point. If half of them contain
+it, a loop is as fast.
+
 ## The rest of the API
 
 ```csharp
@@ -323,8 +358,8 @@ and measure your own case.
 - Input checks are stricter. For example, a polygon with coordinates outside ±90 / ±180 now throws `ArgumentException`.
 - Uppercase geohashes are accepted, and results are always lowercase.
 
-From 2.3.0 there is more: `BoundingBox` is now an immutable struct, not a class, and `RadiusHasher` and `Geohasher.IsValid`
-are new.
+`ZoneIndex` is new. From 2.3.0 there is more: `BoundingBox` is now an immutable struct, not a class, and `RadiusHasher` and
+`Geohasher.IsValid` are new.
 
 ## License
 

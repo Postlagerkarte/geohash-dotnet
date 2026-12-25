@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using NetTopologySuite.Algorithm.Locate;
 using NetTopologySuite.Geometries;
 using Xunit;
 
@@ -234,6 +235,52 @@ namespace Geohash.Tests
             }
 
             Assert.True(borderPoints > 100, $"Only {borderPoints} points on a border.");
+        }
+
+        [Theory]
+        [InlineData(15)]
+        [InlineData(16)]
+        [InlineData(17)]
+        [InlineData(31)]
+        [InlineData(32)]
+        [InlineData(33)]
+        [InlineData(200)]
+        public void Contains_WithManyVerticesAndAHole_AgreesWithNetTopologySuite(int count)
+        {
+            // Coordinates are multiples of 1/1024, so the middle of an edge is exactly on the border.
+            static double Round(double value) => Math.Round(value * 1024) / 1024;
+            var random = new Random(count);
+            for (int n = 0; n < 12; n++)
+            {
+                GeoPoint[] Ring(double from, double to) => Enumerable.Range(0, count).Select(i =>
+                {
+                    double angle = 2 * Math.PI * (i + 0.8 * random.NextDouble()) / count, r = from + (to - from) * random.NextDouble();
+                    return P(Round(r * Math.Sin(angle)), Round(r * Math.Cos(angle)));
+                }).ToArray();
+                GeoPoint[] exterior = Ring(6, 10), hole = Ring(2, 5);
+                var expected = new IndexedPointInAreaLocator(ToNts(exterior, hole)); // much faster than Covers
+                var polygon = new GeoPolygon(exterior, new[] { hole });
+
+                void AssertSame(double lat, double lng)
+                {
+                    bool covered = expected.Locate(new Coordinate(lng, lat)) != Location.Exterior;
+                    Assert.True(covered == polygon.Contains(lat, lng), $"{count} vertices, shape {n}, ({lat:R}, {lng:R}): {covered} expected.");
+                }
+
+                foreach (GeoPoint[] ring in new[] { exterior, hole })
+                {
+                    for (int i = 0, j = count - 1; i < count; j = i++)
+                    {
+                        AssertSame(ring[i].Latitude, ring[i].Longitude);
+                        double lat = (ring[i].Latitude + ring[j].Latitude) / 2, lng = (ring[i].Longitude + ring[j].Longitude) / 2;
+                        Assert.True(polygon.Contains(lat, lng));
+                        AssertSame(Math.BitIncrement(lat), lng);
+                        AssertSame(lat, Math.BitDecrement(lng));
+                    }
+                }
+
+                for (int k = 0; k < 300; k++) AssertSame(22 * random.NextDouble() - 11, 22 * random.NextDouble() - 11);
+            }
         }
 
         [Fact]

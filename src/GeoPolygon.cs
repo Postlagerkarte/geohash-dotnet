@@ -23,6 +23,17 @@ namespace Geohash
         internal readonly int[] RingStart;
         internal readonly double MinX, MaxX, MinY, MaxY;
 
+        private const int BlockSize = 16;
+        private readonly EdgeBlock[] _blocks;
+
+        // Edges that follow each other on a ring, with the values that decide if Contains can leave out all of them.
+        private struct EdgeBlock
+        {
+            internal double MinY, MaxY, MaxX;
+            internal int First, End; // the edges that end at these vertices
+            internal int Previous;   // the vertex before First on the ring
+        }
+
         /// <summary>Creates a polygon and checks that it is valid.</summary>
         /// <param name="exteriorRing">Outer ring. The closing point is optional.</param>
         /// <param name="holes">Inner rings, or null. Empty rings are ignored.</param>
@@ -58,6 +69,7 @@ namespace Geohash
             {
                 X = Y = Array.Empty<double>();
                 RingStart = new[] { 0 };
+                _blocks = Array.Empty<EdgeBlock>();
                 return;
             }
 
@@ -69,6 +81,7 @@ namespace Geohash
             MaxX = plane.MaxX;
             MinY = plane.MinY;
             MaxY = plane.MaxY;
+            _blocks = CreateBlocks(X, Y, RingStart);
         }
 
         /// <summary>The outer ring as given, but always closed: the last point equals the first.</summary>
@@ -105,13 +118,19 @@ namespace Geohash
 
         private bool ContainsPlanar(double px, double py)
         {
+            double[] xs = X, ys = Y;
+            EdgeBlock[] blocks = _blocks;
             bool inside = false;
-            for (int r = 0; r + 1 < RingStart.Length; r++)
+            for (int b = 0; b < blocks.Length; b++)
             {
-                int end = RingStart[r + 1];
-                for (int i = RingStart[r], j = end - 1; i < end; j = i++)
+                // The same test as for a single edge below: it is true only if it is true for each edge of the block.
+                ref readonly EdgeBlock block = ref blocks[b];
+                if (block.MaxY < py || block.MinY > py || block.MaxX < px) continue;
+
+                int end = block.End;
+                for (int i = block.First, j = block.Previous; i < end; j = i++)
                 {
-                    double ax = X[j], ay = Y[j], bx = X[i], by = Y[i];
+                    double ax = xs[j], ay = ys[j], bx = xs[i], by = ys[i];
                     if (Math.Max(ay, by) < py || Math.Min(ay, by) > py || Math.Max(ax, bx) < px) continue;
 
                     int side = PolygonTopology.Orientation(ax, ay, bx, by, px, py);
@@ -121,6 +140,36 @@ namespace Geohash
             }
 
             return inside;
+        }
+
+        private static EdgeBlock[] CreateBlocks(double[] x, double[] y, int[] ringStart)
+        {
+            int count = 0;
+            for (int r = 0; r + 1 < ringStart.Length; r++)
+                count += (ringStart[r + 1] - ringStart[r] + BlockSize - 1) / BlockSize;
+
+            var blocks = new EdgeBlock[count];
+            int b = 0;
+            for (int r = 0; r + 1 < ringStart.Length; r++)
+            {
+                int ringEnd = ringStart[r + 1], previous = ringEnd - 1;
+                for (int first = ringStart[r]; first < ringEnd; first += BlockSize)
+                {
+                    int end = Math.Min(first + BlockSize, ringEnd);
+                    double minY = y[previous], maxY = minY, maxX = x[previous];
+                    for (int i = first; i < end; i++)
+                    {
+                        if (y[i] < minY) minY = y[i];
+                        if (y[i] > maxY) maxY = y[i];
+                        if (x[i] > maxX) maxX = x[i];
+                    }
+
+                    blocks[b++] = new EdgeBlock { MinY = minY, MaxY = maxY, MaxX = maxX, First = first, End = end, Previous = previous };
+                    previous = end - 1;
+                }
+            }
+
+            return blocks;
         }
 
         // Copies and checks the points of a ring, and closes it.
