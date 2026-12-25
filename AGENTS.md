@@ -135,7 +135,11 @@ Cell size, width x height at the equator; multiply the width by cos(latitude):
 | `new GeoPolygon`: exterior ring null | `ArgumentNullException` |
 | `new GeoPolygon`: coordinate not finite or outside ±90 / ±180 | `ArgumentException` |
 | `new GeoPolygon`: rings cross, overlap or touch themselves; hole outside, nested, or cutting the interior in two (OGC rules) | `ArgumentException` |
-| `new GeoPolygon`: ring around a pole without an edge along it, or wider than 360 degrees | `ArgumentException` |
+| `new GeoPolygon`: ring around a pole, all points on one side of the equator (or on it) | Accepted, the pole on that side is inside |
+| `new GeoPolygon`: ring around the Earth with points on both sides of the equator and no edge along a pole | `ArgumentException` |
+| `new GeoPolygon`: one edge between -180 and 180, valid as a line around the world and also as a ring around the pole | `ArgumentException` |
+| `new GeoPolygon`: hole around a pole, but the exterior ring is not a ring around it or has an edge along the pole | `ArgumentException` |
+| `new GeoPolygon`: ring wider than 360 degrees that is not around a pole | `ArgumentException` |
 | `new GeoPolygon`: ring open, clockwise or counterclockwise, repeated points | Accepted |
 | `GeoPolygon.Contains`: NaN or infinity | AOORE |
 | `GeoPolygon.Contains`: latitude outside ±90; longitude outside ±180 | `false`; wrapped |
@@ -157,7 +161,7 @@ Cell size, width x height at the equator; multiply the width by cos(latitude):
 4. The `GetHashes` overload without precision uses `GetPrecisionForRadius(radius, latitude)`, so the hash length changes with
    the input. Never use it against a stored fixed-length column. 1,500 m gives length 7 at latitude 0 and 6 at 52.5.
 5. `GetPrecisionForRadius` returns the first precision whose larger cell side is at most half the radius (12 if there is none).
-   Its XML comment says this gives 15 to 60 cells. Do not rely on that: measured 189 cells for 150 m and 204 for 5 km in Berlin.
+   The number of cells varies a lot: about 20 to 1,300 for circles from 100 m to 100 km up to latitude 70, typically 130 to 180.
 6. Cell count grows about 32 times per level. `PolygonHasher` has no limit: estimate `area / cell area` before you call it.
    `maxCandidateCells` counts the bounding grid, not the result. The overload without precision always uses the default limit,
    so it can throw next to a pole (latitude 90, radius 10 m). Pass a coarser precision there.
@@ -167,24 +171,29 @@ Cell size, width x height at the equator; multiply the width by cos(latitude):
 9. `GetNeighbors` in the top or bottom row of cells: there is no step over the pole. North (or south) returns the cell itself,
    and diagonals repeat east and west. Use a set if you need distinct cells.
 10. Date line, polygons: give coordinates within ±180. An edge that spans more than 180 degrees of longitude is read as crossing
-    the date line. A rectangle from -100 to 100 therefore covers the Pacific side; add corners at longitude 0.
+    the date line. A rectangle from -100 to 100 therefore covers the Pacific side; add corners at longitude 0. An edge from exactly
+    -180 to 180 goes around the world only if the ring is not valid otherwise. If both are valid, as in (0, -180), (0, 180), (60, 0),
+    the constructor throws: add a point at longitude 0 on the edge for the line around the world, or use trap 12 for the pole.
 11. Date line, polygons: `GeoPolygon` handles crossing polygons, also non-convex ones and ones with holes (recipe 4). NTS does
     not: `IsValid` and `Covers` of an NTS polygon can be wrong for the same shape, so use `ToGeoPolygon().Contains`. A polygon that
-    only touches the date line does not get the touching cells on the other side. A ring around a pole must include the edge along
-    the pole: ..., (-70, 180), (-90, 180), (-90, -180), (-70, -180). A polygon around the whole world cannot have a hole across the
-    longitude where it starts and ends: use two polygons.
-12. Polygon edges are straight in degrees (planar), not great circles. Circles are exact on the sphere.
-13. One polygon per call. For several parts (GeoJSON or NTS `MultiPolygon`), call once per part and union the sets. The `GeoPolygon`
+    only touches the date line does not get the touching cells on the other side. A polygon around the whole world cannot have a hole
+    across the longitude where it starts and ends: use two polygons.
+12. Poles: a ring around a pole needs no points on the pole: (-70, -120), (-70, 0), (-70, 120) contains the South Pole. The pole on the
+    ring's own side of the equator is inside, never the larger rest of the Earth. Holes can cross the date line or go around the pole.
+    The form with an edge along the pole also works: ..., (-70, 180), (-90, 180), (-90, -180), (-70, -180). You need it if the ring
+    crosses the equator, but it cannot have a hole around the pole.
+13. Polygon edges are straight in degrees (planar), not great circles. Circles are exact on the sphere.
+14. One polygon per call. For several parts (GeoJSON or NTS `MultiPolygon`), call once per part and union the sets. The `GeoPolygon`
     constructor does the validity check, which costs time for many vertices: create it once and reuse it.
-14. `BoundingBox` methods do not wrap at the date line. Borders are included, so a border point is in two boxes, but `Encode`
+15. `BoundingBox` methods do not wrap at the date line. Borders are included, so a border point is in two boxes, but `Encode`
     gives it to one cell (the northern or eastern one).
-15. `HashSet<string>` results have no useful order. Sort before you compare or store them.
-16. `progress` gets strictly increasing values and ends with exactly one 1.0, or never reaches 1.0 if canceled. Calls may come
+16. `HashSet<string>` results have no useful order. Sort before you compare or store them.
+17. `progress` gets strictly increasing values and ends with exactly one 1.0, or never reaches 1.0 if canceled. Calls may come
     from worker threads, while a lock is held: keep the handler short. `Progress<T>` without a synchronization context (console,
     server) can deliver the values out of order, or after `GetHashes` has returned.
-17. Older versions: up to 3.0.0 `PolygonHasher` takes an NTS `Polygon` and its enum is nested, `PolygonHasher.GeohashInclusionCriteria`;
+18. Older versions: up to 3.0.0 `PolygonHasher` takes an NTS `Polygon` and its enum is nested, `PolygonHasher.GeohashInclusionCriteria`;
     `GeoPolygon` and `GeoPoint` do not exist. In 2.3.0 `BoundingBox` is a class, and `RadiusHasher` and `IsValid` do not exist.
-18. `GetHashes(lat, lng, meters, 0)` binds to precision 0 and throws. Name the argument if you mean a criterion.
+19. `GetHashes(lat, lng, meters, 0)` binds to precision 0 and throws. Name the argument if you mean a criterion.
 
 ## Recipes
 
@@ -299,6 +308,7 @@ Console.WriteLine($"{pacificCells.Count} {pacific.Contains(-18.5, -179)} {pacifi
 | Path | Content |
 |---|---|
 | `src/` | The library: `Geohasher`, `RadiusHasher`, `PolygonHasher`, `GeoPolygon`, `GeohashCompressor`, `BoundingBox`, `Precision`, enums |
+| `src/PolygonPlane.cs` | Lays out the rings of a `GeoPolygon` with continuous longitudes; date line, poles, copies of holes |
 | `src/PolygonTopology.cs` | Validity check for `GeoPolygon` and the exact orientation test |
 | `src/Geohash.csproj` | Package metadata and version. Packs `README.md` and `icon.png` from the root |
 | `adapter/` | Package `geohash-dotnet.NetTopologySuite`: the only place outside the tests that uses NTS. Own version and README |
@@ -333,10 +343,15 @@ Running the tests needs the .NET 9 runtime. The playground, and so the whole sol
   only skips the exact test for cells well inside a row. Both paths must return the same set.
 - `PolygonHasher`: `Contains` tests edges against the open cell, `Intersects` against the closed cell. A block without edges is all
   inside or all outside. Bounding grids of 32,768 cells or more run in parallel; result and progress rules must not depend on that.
-- `GeoPolygon`, date line: the constructor makes the longitudes continuous (182 instead of -178) and checks validity on that form. Nothing is
+- `GeoPolygon`, date line: `PolygonPlane` makes the longitudes continuous (182 instead of -178) and checks validity on that form. Nothing is
   cut. `PolygonHasher` scans grid columns past ±180 and wraps the column index only when it encodes. If the polygon stays within ±180,
   the grid ends there. `PolygonHasherDateLineTests` compares with the same shape at longitude 0.
-- `PolygonTopology`: decide with the exact `Orientation`, never with a rounded area or distance. It must agree with NTS `IsValid`.
+- `GeoPolygon`, poles: a ring around a pole is repeated every 360 degrees until it covers -180 to 180, and closed at latitude ±100 (a hole:
+  ±95), outside the grid. Other holes are repeated too. So `X`, `Y` and `RingStart` can have more rings and a larger range than the
+  polygon; only the part inside `MinX`..`MaxX` and `MinY`..`MaxY` counts. A closing edge must never be inside that part, or `Contains` loses
+  cells. `PolygonAroundPoleTests` compares with the form that has an edge along the pole.
+- `PolygonTopology`: decide with the exact `Orientation`, never with a rounded area or distance. It must agree with NTS `IsValid`. It skips
+  edge pairs only in a part of a ring that never turns back (`IsSimplePath`).
 - Long loops check the cancellation token, also while filling an edge-free block.
 - Progress is strictly increasing and sends 1.0 exactly once on every successful path, also for an empty polygon.
 - Rented arrays go back to `ArrayPool` in `finally`.
@@ -346,10 +361,8 @@ Running the tests needs the .NET 9 runtime. The playground, and so the whole sol
 
 ## Known problems
 
-- A ring around a pole needs an explicit edge along the pole (trap 11).
-- `GeoPolygon` checks a ring of a million vertices slower than NTS does, and needs more memory for it.
-- The XML comment of `GetPrecisionForRadius` promises 15 to 60 cells (trap 5).
-- `docs/playground-heart.png` shows the enum name from 2.x.
+- Holes that touch each other in a closed chain around a pole split the interior in two. `GeoPolygon` accepts them; the cells are right.
+- The playground loads its map from CARTO, which now returns tiles with the text "API KEY REQUIRED". It needs a key or another provider.
 
 ## Working rules
 

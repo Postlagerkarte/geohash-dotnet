@@ -284,8 +284,10 @@ All classes can be shared between threads. `PolygonHasher.GetHashes` also accept
 - **Polygons are checked when you create them.** `new GeoPolygon` throws if the outline crosses itself or a hole is outside.
 - **`Encode` corrects its input.** Latitude 95 becomes 90, and longitude 190 becomes -170. NaN and infinity throw.
 - **Polygons and the date line.** If two consecutive corners are more than 180 degrees of longitude apart, the library
-  assumes that the edge crosses the date line. So for a rectangle from -100 to 100, add corners at longitude 0. A polygon
-  around a pole needs two corners on the pole itself, at longitude 180 and -180.
+  assumes that the edge crosses the date line. So for a rectangle from -100 to 100, add corners at longitude 0.
+- **Polygons around a pole.** Just list the corners around it, for example the coast of Antarctica. The pole on the same side
+  of the equator is inside. If the outline crosses the equator, or has one edge from longitude 180 to -180 that could also mean
+  a line around the world, the library cannot know what you mean and throws. The message says which corners to add.
 - **One polygon at a time.** For an area in several parts, call `GetHashes` for each part and combine the sets.
 - **Memory.** One more character means about 32 times more cells. `RadiusHasher` refuses to examine more than 10 million
   cells unless you raise the limit. `PolygonHasher` has no limit.

@@ -10,15 +10,27 @@ namespace Geohash
     /// Two closed curves that cross at one point cross at a second one. So if two rings share at most one point, that
     /// point is a touch, and any other vertex tells which ring is inside the other. Rings that share two points, or that
     /// form a cycle of touches, separate the interior. No further analysis of the touching points is necessary.
+    /// A path that always goes, for example, east cannot meet itself. Such parts of a ring need no test of edge pairs.
     /// </remarks>
     internal sealed class PolygonTopology
     {
-        private const int LeafSize = 4;
+        private const int LeafSize = 16;
+
+        // Directions of the edges below a node.
+        private const int West = 1, East = 2, SameX = 4, South = 8, North = 16, SameY = 32;
+        private const int NotOnePath = 64; // contains the end of a ring
+
+        private struct Box
+        {
+            internal double MinX, MinY, MaxX, MaxY;
+        }
 
         private readonly double[] _x, _y;
-        private readonly int[] _ringStart, _ring, _next;
-        // Boxes of a binary tree over the edges in ring order: neighbors on a ring are neighbors on the map.
-        private readonly double[] _minX, _minY, _maxX, _maxY;
+        private readonly int[] _ringStart;
+        private readonly int[]? _ring; // ring of each vertex; null if there is only one ring
+        // A binary tree over the edges in ring order: neighbors on a ring are neighbors on the map.
+        private readonly Box[] _box;
+        private readonly byte[] _directions;
         private readonly int _leafCount;
         // Which ring passes through which shared point.
         private readonly HashSet<(int ring, double x, double y)> _touches = new HashSet<(int, double, double)>();
@@ -42,53 +54,78 @@ namespace Geohash
             _y = y;
             _ringStart = ringStart;
             int n = x.Length;
-            _ring = new int[n];
-            _next = new int[n];
-            for (int r = 0; r + 1 < ringStart.Length; r++)
+            if (ringStart.Length > 2)
             {
-                for (int i = ringStart[r]; i < ringStart[r + 1]; i++)
-                {
-                    _ring[i] = r;
-                    _next[i] = i + 1 < ringStart[r + 1] ? i + 1 : ringStart[r];
-                }
+                _ring = new int[n];
+                for (int r = 1; r + 1 < ringStart.Length; r++)
+                    Array.Fill(_ring, r, ringStart[r], ringStart[r + 1] - ringStart[r]);
             }
 
             _leafCount = 1;
-            while (_leafCount * LeafSize < n) _leafCount *= 2;
+            while ((long)_leafCount * LeafSize < n) _leafCount *= 2;
 
-            _minX = new double[_leafCount * 2];
-            _minY = new double[_leafCount * 2];
-            _maxX = new double[_leafCount * 2];
-            _maxY = new double[_leafCount * 2];
-            for (int node = _leafCount * 2 - 1; node > 0; node--)
+            _box = new Box[_leafCount * 2];
+            _directions = new byte[_leafCount * 2];
+            for (int node = _leafCount * 2 - 1; node >= _leafCount; node--) FillLeaf(node);
+            for (int node = _leafCount - 1; node > 0; node--)
             {
-                double x0 = double.PositiveInfinity, y0 = x0, x1 = double.NegativeInfinity, y1 = x1;
-                if (node >= _leafCount)
-                {
-                    int first = (node - _leafCount) * LeafSize;
-                    for (int i = first; i < Math.Min(first + LeafSize, n); i++)
-                    {
-                        int j = _next[i];
-                        x0 = Math.Min(x0, Math.Min(x[i], x[j]));
-                        y0 = Math.Min(y0, Math.Min(y[i], y[j]));
-                        x1 = Math.Max(x1, Math.Max(x[i], x[j]));
-                        y1 = Math.Max(y1, Math.Max(y[i], y[j]));
-                    }
-                }
-                else
-                {
-                    int a = node * 2, b = a + 1;
-                    x0 = Math.Min(_minX[a], _minX[b]);
-                    y0 = Math.Min(_minY[a], _minY[b]);
-                    x1 = Math.Max(_maxX[a], _maxX[b]);
-                    y1 = Math.Max(_maxY[a], _maxY[b]);
-                }
-
-                _minX[node] = x0;
-                _minY[node] = y0;
-                _maxX[node] = x1;
-                _maxY[node] = y1;
+                ref readonly Box a = ref _box[node * 2], b = ref _box[node * 2 + 1];
+                ref Box box = ref _box[node];
+                box.MinX = a.MinX < b.MinX ? a.MinX : b.MinX;
+                box.MinY = a.MinY < b.MinY ? a.MinY : b.MinY;
+                box.MaxX = a.MaxX > b.MaxX ? a.MaxX : b.MaxX;
+                box.MaxY = a.MaxY > b.MaxY ? a.MaxY : b.MaxY;
+                _directions[node] = (byte)(_directions[node * 2] | _directions[node * 2 + 1]);
             }
+        }
+
+        private void FillLeaf(int node)
+        {
+            double minX = double.PositiveInfinity, minY = minX, maxX = double.NegativeInfinity, maxY = maxX;
+            int directions = 0;
+            GetEdges(node, out int first, out int end);
+            for (int i = first; i < end; i++)
+            {
+                int j = Next(i);
+                if (j != i + 1) directions |= NotOnePath;
+                double ax = _x[i], ay = _y[i], bx = _x[j], by = _y[j];
+                directions |= bx > ax ? East : bx < ax ? West : SameX;
+                directions |= by > ay ? North : by < ay ? South : SameY;
+                if (ax < minX) minX = ax;
+                if (ax > maxX) maxX = ax;
+                if (bx < minX) minX = bx;
+                if (bx > maxX) maxX = bx;
+                if (ay < minY) minY = ay;
+                if (ay > maxY) maxY = ay;
+                if (by < minY) minY = by;
+                if (by > maxY) maxY = by;
+            }
+
+            _box[node] = new Box { MinX = minX, MinY = minY, MaxX = maxX, MaxY = maxY };
+            _directions[node] = (byte)directions;
+        }
+
+        private int Ring(int i) => _ring == null ? 0 : _ring[i];
+
+        private int Next(int i)
+        {
+            int r = Ring(i);
+            return i + 1 < _ringStart[r + 1] ? i + 1 : _ringStart[r];
+        }
+
+        private void GetEdges(int leaf, out int first, out int end)
+        {
+            first = Math.Min((leaf - _leafCount) * LeafSize, _x.Length);
+            end = Math.Min(first + LeafSize, _x.Length);
+        }
+
+        // True if edges with these directions, one after another, cannot meet again or go back.
+        private static bool IsSimplePath(int directions)
+        {
+            if (directions >= NotOnePath) return false;
+            int x = directions & (West | East | SameX), y = directions & (South | North | SameY);
+            return x == East || x == West || y == North || y == South ||
+                   ((x & (West | East)) != (West | East) && (y & (South | North)) != (South | North));
         }
 
         // ---------- Edge pairs ----------
@@ -96,21 +133,24 @@ namespace Geohash
         // False as soon as one pair of edges is not allowed.
         private bool SelfJoin(int node)
         {
+            if (IsSimplePath(_directions[node])) return true;
             if (node < _leafCount)
                 return SelfJoin(node * 2) && SelfJoin(node * 2 + 1) && Join(node * 2, node * 2 + 1);
 
-            int first = (node - _leafCount) * LeafSize;
-            int end = Math.Min(first + LeafSize, _x.Length);
+            GetEdges(node, out int first, out int end);
             for (int i = first; i < end; i++)
                 for (int j = i + 1; j < end; j++)
                     if (!IsPairAllowed(i, j)) return false;
             return true;
         }
 
-        // Both nodes are always on the same level.
+        // Both nodes are always on the same level, and a is before b.
         private bool Join(int a, int b)
         {
-            if (_minX[a] > _maxX[b] || _minX[b] > _maxX[a] || _minY[a] > _maxY[b] || _minY[b] > _maxY[a]) return true;
+            ref readonly Box boxA = ref _box[a], boxB = ref _box[b];
+            if (boxA.MinX > boxB.MaxX || boxB.MinX > boxA.MaxX || boxA.MinY > boxB.MaxY || boxB.MinY > boxA.MaxY)
+                return true;
+            if (b == a + 1 && IsSimplePath(_directions[a] | _directions[b])) return true;
 
             if (a < _leafCount)
             {
@@ -118,17 +158,25 @@ namespace Geohash
                        Join(a * 2 + 1, b * 2) && Join(a * 2 + 1, b * 2 + 1);
             }
 
-            int firstA = (a - _leafCount) * LeafSize, endA = Math.Min(firstA + LeafSize, _x.Length);
-            int firstB = (b - _leafCount) * LeafSize, endB = Math.Min(firstB + LeafSize, _x.Length);
+            GetEdges(a, out int firstA, out int endA);
+            GetEdges(b, out int firstB, out int endB);
             for (int i = firstA; i < endA; i++)
+            {
+                int i2 = Next(i);
+                if ((_x[i] < boxB.MinX && _x[i2] < boxB.MinX) || (_x[i] > boxB.MaxX && _x[i2] > boxB.MaxX) ||
+                    (_y[i] < boxB.MinY && _y[i2] < boxB.MinY) || (_y[i] > boxB.MaxY && _y[i2] > boxB.MaxY))
+                    continue;
+
                 for (int j = firstB; j < endB; j++)
                     if (!IsPairAllowed(i, j)) return false;
+            }
+
             return true;
         }
 
         private bool IsPairAllowed(int i, int j)
         {
-            int i2 = _next[i], j2 = _next[j];
+            int i2 = Next(i), j2 = Next(j);
             double ax = _x[i], ay = _y[i], bx = _x[i2], by = _y[i2];
             double cx = _x[j], cy = _y[j], dx = _x[j2], dy = _y[j2];
 
@@ -147,7 +195,7 @@ namespace Geohash
             if (a * b > 0) return true;
 
             // The edges share at least one point.
-            if (_ring[i] == _ring[j]) return false;
+            if (Ring(i) == Ring(j)) return false;
             if (c != 0 && d != 0 && a != 0 && b != 0) return false;
 
             if ((c | d) == 0)
@@ -172,15 +220,15 @@ namespace Geohash
 
         private void AddTouch(int i, int j, double x, double y)
         {
-            _touches.Add((_ring[i], x, y));
-            _touches.Add((_ring[j], x, y));
+            _touches.Add((Ring(i), x, y));
+            _touches.Add((Ring(j), x, y));
         }
 
         // True if the path a, b, c goes back on itself in b.
         private static bool IsSpike(double ax, double ay, double bx, double by, double cx, double cy)
         {
-            if (Orientation(ax, ay, bx, by, cx, cy) != 0) return false;
-            return ax != bx ? (ax < bx) == (cx < bx) && cx != bx : (ay < by) == (cy < by) && cy != by;
+            bool goesBack = ax != bx ? (ax < bx) == (cx < bx) && cx != bx : (ay < by) == (cy < by) && cy != by;
+            return goesBack && Orientation(ax, ay, bx, by, cx, cy) == 0;
         }
 
         // ---------- Holes ----------
@@ -243,7 +291,8 @@ namespace Geohash
         // Even-odd ray to the right, counted per ring.
         private void CastRay(int node, double px, double py, bool[] odd, List<int> hits)
         {
-            if (_minY[node] > py || _maxY[node] < py || _maxX[node] < px) return;
+            ref readonly Box box = ref _box[node];
+            if (box.MinY > py || box.MaxY < py || box.MaxX < px) return;
             if (node < _leafCount)
             {
                 CastRay(node * 2, px, py, odd, hits);
@@ -251,14 +300,15 @@ namespace Geohash
                 return;
             }
 
-            int first = (node - _leafCount) * LeafSize;
-            for (int i = first; i < Math.Min(first + LeafSize, _x.Length); i++)
+            GetEdges(node, out int first, out int end);
+            for (int i = first; i < end; i++)
             {
-                int j = _next[i];
+                int j = Next(i);
                 if (_y[i] <= py == _y[j] <= py) continue;
                 if (Orientation(_x[i], _y[i], _x[j], _y[j], px, py) > 0 != _y[j] > _y[i]) continue;
-                odd[_ring[i]] = !odd[_ring[i]];
-                hits.Add(_ring[i]);
+                int r = Ring(i);
+                odd[r] = !odd[r];
+                hits.Add(r);
             }
         }
 

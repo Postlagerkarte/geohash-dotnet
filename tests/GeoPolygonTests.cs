@@ -163,6 +163,44 @@ namespace Geohash.Tests
             Assert.True(valid > 3_000 && validWithHoles > 1_000, $"{valid} valid shapes, {validWithHoles} with holes.");
         }
 
+        [Fact]
+        public void LargerRings_AreJudgedLikeNetTopologySuite()
+        {
+            // Smooth, rough and stepped rings of many sizes; in most of them one corner is moved a little.
+            var random = new Random(13);
+            int valid = 0, invalid = 0;
+            for (int n = 0; n < 6_000; n++)
+            {
+                int count = random.Next(9, 300), kind = random.Next(3);
+                double step = kind == 0 ? 1.0 / 1024 : kind == 1 ? 0.25 : 1;
+                var ring = Enumerable.Range(0, count).Select(i =>
+                {
+                    double angle = 2 * Math.PI * i / count, r = 30 + (kind == 1 ? 8 * random.NextDouble() : 0);
+                    return P(Math.Round(r * Math.Sin(angle) / step) * step, Math.Round(r * Math.Cos(angle) / step) * step);
+                }).ToArray();
+                int change = random.Next(4), i = random.Next(count - 1);
+                if (change == 0)
+                {
+                    (ring[i], ring[i + 1]) = (ring[i + 1], ring[i]);
+                }
+                else if (change < 3)
+                {
+                    ring[i] = P(ring[i].Latitude + random.Next(-12, 13) * 0.5, ring[i].Longitude + random.Next(-12, 13) * 0.5);
+                }
+
+                Polygon expected = ToNts(ring);
+                bool accepted = true;
+                try { _ = new GeoPolygon(ring); }
+                catch (ArgumentException) { accepted = false; }
+
+                Assert.True(expected.IsValid == accepted, $"Ring {n}: {expected}");
+                if (accepted) valid++;
+                else invalid++;
+            }
+
+            Assert.True(valid > 1_000 && invalid > 1_000, $"{valid} valid rings, {invalid} not valid.");
+        }
+
         // ---------- Contains ----------
 
         [Fact]
@@ -259,11 +297,8 @@ namespace Geohash.Tests
         }
 
         [Fact]
-        public void PolygonAroundAPole_NeedsTheEdgeAlongThePole()
+        public void PolygonAroundAPole_CanHaveAnEdgeAlongThePole()
         {
-            Assert.Contains("pole", Assert.Throws<ArgumentException>(
-                () => new GeoPolygon(new[] { P(-60, 0), P(-65, 90), P(-60, 180), P(-65, -90) })).Message);
-
             var antarctica = new GeoPolygon(new[]
             {
                 P(-70, -180), P(-65, -90), P(-70, 0), P(-66, 90), P(-70, 180), P(-90, 180), P(-90, -180),

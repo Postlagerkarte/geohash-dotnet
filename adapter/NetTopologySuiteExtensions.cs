@@ -53,11 +53,13 @@ namespace Geohash
             }
         }
 
-        private static IEnumerable<GeoPoint> GetPoints(LineString ring)
+        private static GeoPoint[] GetPoints(LineString ring)
         {
             CoordinateSequence sequence = ring.CoordinateSequence;
-            for (int i = 0; i < sequence.Count; i++)
-                yield return new GeoPoint(sequence.GetY(i), sequence.GetX(i));
+            var points = new GeoPoint[sequence.Count];
+            for (int i = 0; i < points.Length; i++)
+                points[i] = new GeoPoint(sequence.GetY(i), sequence.GetX(i));
+            return points;
         }
     }
 }

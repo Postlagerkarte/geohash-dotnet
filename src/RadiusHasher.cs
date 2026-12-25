@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -702,9 +702,13 @@ namespace Geohash
         }
 
         /// <summary>
-        /// Returns the smallest precision whose cell size (at the given latitude) is at most
-        /// half the radius, so a circle is covered by roughly 15–60 cells.
+        /// Returns the smallest precision whose larger cell side (at the given latitude) is at most half the radius,
+        /// or 12 if there is none.
         /// </summary>
+        /// <remarks>
+        /// The number of cells varies a lot, because one more character makes a cell 4 to 8 times smaller per side. Up to
+        /// latitude 70, circles from 100 m to 100 km are touched by about 20 to 1,300 cells, typically by 130 to 180.
+        /// </remarks>
         public static int GetPrecisionForRadius(double radiusMeters, double latitude = 0)
         {
             ValidateRadius(radiusMeters);
