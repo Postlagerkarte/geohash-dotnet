@@ -14,29 +14,61 @@ namespace Geohash
         /// <summary>Maximum supported geohash precision.</summary>
         public const int MaxPrecision = 12;
 
-        private const string Base32 = "0123456789bcdefghjkmnpqrstuvwxyz";
+        internal const string Base32 = "0123456789bcdefghjkmnpqrstuvwxyz";
+
+        private readonly struct PrecisionInfo
+        {
+            public readonly double LatStep;
+            public readonly double LngStep;
+            public readonly double HalfLatStep;
+            public readonly double HalfLngStep;
+            public readonly double InvLatStep;
+            public readonly double InvLngStep;
+            public readonly int HalfLat;
+            public readonly int HalfLng;
+            public readonly uint MaxLat;
+            public readonly uint LngMask;
+
+            public PrecisionInfo(int p)
+            {
+                int totalBits = 5 * p;
+                int latBits = totalBits >> 1;
+                int lngBits = (totalBits + 1) >> 1;
+                long latCount = 1L << latBits;
+                long lngCount = 1L << lngBits;
+                LatStep = 180.0 / latCount;
+                LngStep = 360.0 / lngCount;
+                HalfLatStep = LatStep * 0.5;
+                HalfLngStep = LngStep * 0.5;
+                InvLatStep = 1.0 / LatStep;
+                InvLngStep = 1.0 / LngStep;
+                HalfLat = (int)(latCount >> 1);
+                HalfLng = (int)(lngCount >> 1);
+                MaxLat = (uint)(latCount - 1);
+                LngMask = (uint)(lngCount - 1);
+            }
+        }
 
         // O(1) reverse lookup. -1 = invalid character. Accepts upper- and lowercase.
-        private static readonly sbyte[] DecodeMap = BuildDecodeMap();
+        internal static readonly sbyte[] DecodeMap = BuildDecodeMap();
 
-        private static readonly Direction[] AllDirections =
-        {
-            Direction.North, Direction.NorthEast, Direction.East, Direction.SouthEast,
-            Direction.South, Direction.SouthWest, Direction.West, Direction.NorthWest
-        };
+        // Single-lookup fused validation + deinterleave tables for char pairs.
+        // Invalid char => -1 (negative).
+        // Even char (pos 0,2,4,...): 3 lng bits at [12..10], 2 lat bits at [4..3].
+        // Odd  char (pos 1,3,5,...): 2 lng bits at [9..8],   3 lat bits at [2..0].
+        private static readonly short[] EvenDeinterleave = BuildEvenDeinterleave();
+        private static readonly short[] OddDeinterleave = BuildOddDeinterleave();
 
-        // (dLat, dLng) offsets indexed by (int)Direction.
-        private static readonly (int dLat, int dLng)[] Offsets =
-        {
-            (1, 0),   // North
-            (1, 1),   // NorthEast
-            (0, 1),   // East
-            (-1, 1),  // SouthEast
-            (-1, 0),  // South
-            (-1, -1), // SouthWest
-            (0, -1),  // West
-            (1, -1),  // NorthWest
-        };
+        // Single-lookup encoding tables:
+        // PairEncode[(lng5 << 5) | lat5] packs two UTF-16 chars: low 16 = even char, high 16 = odd char.
+        // EvenSingleEncode[(lng3 << 2) | lat2] returns the UTF-16 char for a trailing odd-length precision.
+        private static readonly uint[] PairEncode = BuildPairEncode();
+        private static readonly char[] EvenSingleEncode = BuildEvenSingleEncode();
+
+        // Unified per-precision metadata (1 cache line per precision).
+        // Every k * LatStep and k * LngStep is bit-for-bit exact in IEEE-754 double
+        // because 180 = 45*2^2, 360 = 45*2^3, and 6 + 30 = 36 <= 53 mantissa bits.
+        private static readonly PrecisionInfo[] Precisions = BuildPrecisions();
 
         private static sbyte[] BuildDecodeMap()
         {
@@ -45,9 +77,92 @@ namespace Geohash
             for (sbyte i = 0; i < Base32.Length; i++)
             {
                 map[Base32[i]] = i;
-                map[char.ToUpperInvariant(Base32[i])] = i; // be lenient on input
+                map[char.ToUpperInvariant(Base32[i])] = i;
             }
             return map;
+        }
+
+        private static short[] BuildEvenDeinterleave()
+        {
+            var map = new short[128];
+            for (int i = 0; i < 128; i++)
+            {
+                int v = DecodeMap[i];
+                if (v < 0)
+                {
+                    map[i] = -1;
+                }
+                else
+                {
+                    int lng3 = ((v >> 2) & 4) | ((v >> 1) & 2) | (v & 1);
+                    int lat2 = ((v >> 2) & 2) | ((v >> 1) & 1);
+                    map[i] = (short)((lng3 << 10) | (lat2 << 3));
+                }
+            }
+            return map;
+        }
+
+        private static short[] BuildOddDeinterleave()
+        {
+            var map = new short[128];
+            for (int i = 0; i < 128; i++)
+            {
+                int v = DecodeMap[i];
+                if (v < 0)
+                {
+                    map[i] = -1;
+                }
+                else
+                {
+                    int lng2 = ((v >> 2) & 2) | ((v >> 1) & 1);
+                    int lat3 = ((v >> 2) & 4) | ((v >> 1) & 2) | (v & 1);
+                    map[i] = (short)((lng2 << 8) | lat3);
+                }
+            }
+            return map;
+        }
+
+        private static char[] BuildEvenSingleEncode()
+        {
+            var tbl = new char[32];
+            for (int lng3 = 0; lng3 < 8; lng3++)
+            {
+                for (int lat2 = 0; lat2 < 4; lat2++)
+                {
+                    int code = ((lng3 & 4) << 2) | ((lat2 & 2) << 2) | ((lng3 & 2) << 1) | ((lat2 & 1) << 1) | (lng3 & 1);
+                    tbl[(lng3 << 2) | lat2] = Base32[code];
+                }
+            }
+            return tbl;
+        }
+
+        private static uint[] BuildPairEncode()
+        {
+            var tbl = new uint[1024];
+            var evenSingle = BuildEvenSingleEncode();
+            for (int lng5 = 0; lng5 < 32; lng5++)
+            {
+                int lng3 = lng5 >> 2;
+                int lng2 = lng5 & 3;
+                for (int lat5 = 0; lat5 < 32; lat5++)
+                {
+                    int lat2 = lat5 >> 3;
+                    int lat3 = lat5 & 7;
+                    char c0 = evenSingle[(lng3 << 2) | lat2];
+                    int code1 = ((lat3 & 4) << 2) | ((lng2 & 2) << 2) | ((lat3 & 2) << 1) | ((lng2 & 1) << 1) | (lat3 & 1);
+                    char c1 = Base32[code1];
+                    tbl[(lng5 << 5) | lat5] = (uint)c0 | ((uint)c1 << 16);
+                }
+            }
+            return tbl;
+        }
+
+        private static PrecisionInfo[] BuildPrecisions()
+        {
+            var arr = new PrecisionInfo[MaxPrecision + 1];
+            for (int p = 1; p <= MaxPrecision; p++)
+                arr[p] = new PrecisionInfo(p);
+            return arr;
         }
 
         /// <summary>
@@ -62,92 +177,87 @@ namespace Geohash
         /// </exception>
         public string Encode(double latitude, double longitude, int precision = 6)
         {
-            if (precision < 1 || precision > MaxPrecision)
-                throw new ArgumentOutOfRangeException(nameof(precision), precision,
-                    $"Precision must be between 1 and {MaxPrecision}.");
+            if ((uint)(precision - 1) >= MaxPrecision)
+                ThrowPrecisionOutOfRange(precision);
 
             if (!GeographicMath.IsFinite(latitude))
-                throw new ArgumentOutOfRangeException(
-                    nameof(latitude), latitude, "Latitude must be finite.");
+                ThrowLatitudeNotFinite(latitude);
 
             if (!GeographicMath.IsFinite(longitude))
-                throw new ArgumentOutOfRangeException(
-                    nameof(longitude), longitude, "Longitude must be finite.");
+                ThrowLongitudeNotFinite(longitude);
 
-            latitude = ClampLatitude(latitude);
-            longitude = NormalizeLongitude(longitude);
+            if (latitude > 90.0) latitude = 90.0;
+            else if (latitude < -90.0) latitude = -90.0;
 
-            double latMin = -90.0, latMax = 90.0, lonMin = -180.0, lonMax = 180.0;
-            Span<char> buffer = stackalloc char[MaxPrecision];
+            if (longitude < -180.0 || longitude >= 180.0)
+                longitude = GeographicMath.NormalizeLongitude(longitude);
 
-            bool isLon = true;
-            int ch = 0, bit = 0, written = 0;
+            ref readonly PrecisionInfo info = ref Precisions[precision];
 
-            while (written < precision)
+            int latIdx = (int)Math.Floor(latitude * info.InvLatStep);
+            double latLow = latIdx * info.LatStep;
+            if (latitude < latLow) latIdx--;
+            else if (latitude >= latLow + info.LatStep) latIdx++;
+            int halfLat = info.HalfLat;
+            if (latIdx >= halfLat) latIdx = halfLat - 1;
+            else if (latIdx < -halfLat) latIdx = -halfLat;
+
+            int lngIdx = (int)Math.Floor(longitude * info.InvLngStep);
+            double lngLow = lngIdx * info.LngStep;
+            if (longitude < lngLow) lngIdx--;
+            else if (longitude >= lngLow + info.LngStep) lngIdx++;
+            int halfLng = info.HalfLng;
+            if (lngIdx >= halfLng) lngIdx = halfLng - 1;
+            else if (lngIdx < -halfLng) lngIdx = -halfLng;
+
+            return EncodeFromGrid((uint)(latIdx + halfLat), (uint)(lngIdx + halfLng), precision);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static unsafe string EncodeFromGrid(uint uLat, uint uLng, int precision)
+        {
+            char* buf = stackalloc char[MaxPrecision];
+            int i = precision - 1;
+
+            if ((precision & 1) != 0)
             {
-                if (isLon)
-                {
-                    double mid = (lonMin + lonMax) * 0.5;
-                    if (longitude >= mid) { ch = (ch << 1) | 1; lonMin = mid; }
-                    else { ch <<= 1; lonMax = mid; }
-                }
-                else
-                {
-                    double mid = (latMin + latMax) * 0.5;
-                    if (latitude >= mid) { ch = (ch << 1) | 1; latMin = mid; }
-                    else { ch <<= 1; latMax = mid; }
-                }
-
-                isLon = !isLon;
-
-                if (++bit == 5)
-                {
-                    buffer[written++] = Base32[ch];
-                    bit = 0;
-                    ch = 0;
-                }
+                buf[i] = EvenSingleEncode[((uLng & 7u) << 2) | (uLat & 3u)];
+                uLng >>= 3;
+                uLat >>= 2;
+                i--;
             }
 
-            return buffer.Slice(0, precision).ToString();
+            uint[] pairTbl = PairEncode;
+            while (i >= 1)
+            {
+                uint idx = (((uLng & 31u) << 5) | (uLat & 31u)) & 1023u;
+                *(uint*)(buf + i - 1) = pairTbl[idx];
+                uLng >>= 5;
+                uLat >>= 5;
+                i -= 2;
+            }
+
+            return new string(buf, 0, precision);
         }
 
         /// <summary>Returns the (latitude, longitude) center point of the geohash cell.</summary>
         public (double latitude, double longitude) Decode(string geohash)
         {
-            var bbox = GetBoundingBox(geohash);
-            return (bbox.CenterLat, bbox.CenterLng);
+            DecodeToGrid(geohash, out uint uLat, out uint uLng);
+            ref readonly PrecisionInfo info = ref Precisions[geohash.Length];
+            double minLat = -90.0 + uLat * info.LatStep;
+            double minLng = -180.0 + uLng * info.LngStep;
+            return (minLat + info.HalfLatStep, minLng + info.HalfLngStep);
         }
 
         /// <summary>Returns the exact bounding box of the geohash cell.</summary>
         public BoundingBox GetBoundingBox(string geohash)
         {
-            ValidateGeohash(geohash);
-
-            double latMin = -90.0, latMax = 90.0, lonMin = -180.0, lonMax = 180.0;
-            bool isLon = true;
-
-            for (int i = 0; i < geohash.Length; i++)
-            {
-                int cd = DecodeMap[geohash[i]]; // validated above, always >= 0
-
-                for (int shift = 4; shift >= 0; shift--)
-                {
-                    bool high = ((cd >> shift) & 1) != 0;
-                    if (isLon)
-                    {
-                        double mid = (lonMin + lonMax) * 0.5;
-                        if (high) lonMin = mid; else lonMax = mid;
-                    }
-                    else
-                    {
-                        double mid = (latMin + latMax) * 0.5;
-                        if (high) latMin = mid; else latMax = mid;
-                    }
-                    isLon = !isLon;
-                }
-            }
-
-            return new BoundingBox(latMin, lonMin, latMax, lonMax);
+            DecodeToGrid(geohash, out uint uLat, out uint uLng);
+            ref readonly PrecisionInfo info = ref Precisions[geohash.Length];
+            double minLat = -90.0 + uLat * info.LatStep;
+            double minLng = -180.0 + uLng * info.LngStep;
+            return new BoundingBox(minLat, minLng, minLat + info.LatStep, minLng + info.LngStep);
         }
 
         /// <summary>
@@ -157,96 +267,197 @@ namespace Geohash
         /// </summary>
         public string GetNeighbor(string geohash, Direction direction)
         {
-            var bbox = GetBoundingBox(geohash); // validates input
-            return NeighborFromBox(in bbox, direction, geohash.Length);
+            DecodeToGrid(geohash, out uint uLat, out uint uLng);
+            int len = geohash.Length;
+
+            int dLat, dLng;
+            switch (direction)
+            {
+                case Direction.North:     dLat =  1; dLng =  0; break;
+                case Direction.NorthEast: dLat =  1; dLng =  1; break;
+                case Direction.East:      dLat =  0; dLng =  1; break;
+                case Direction.SouthEast: dLat = -1; dLng =  1; break;
+                case Direction.South:     dLat = -1; dLng =  0; break;
+                case Direction.SouthWest: dLat = -1; dLng = -1; break;
+                case Direction.West:      dLat =  0; dLng = -1; break;
+                case Direction.NorthWest: dLat =  1; dLng = -1; break;
+                default:
+                    throw new ArgumentOutOfRangeException(
+                        nameof(direction), direction, "Unknown neighbor direction.");
+            }
+
+            ref readonly PrecisionInfo info = ref Precisions[len];
+            uint nLat = dLat > 0
+                ? (uLat < info.MaxLat ? uLat + 1u : info.MaxLat)
+                : (dLat < 0 ? (uLat > 0u ? uLat - 1u : 0u) : uLat);
+            uint nLng = (uint)((int)uLng + dLng) & info.LngMask;
+
+            return EncodeFromGrid(nLat, nLng, len);
         }
 
         /// <summary>Returns all 8 neighbors. Decodes the source hash only once.</summary>
         public Dictionary<Direction, string> GetNeighbors(string geohash)
         {
-            var bbox = GetBoundingBox(geohash); // validates input
+            DecodeToGrid(geohash, out uint uLat, out uint uLng);
+            int len = geohash.Length;
+            ref readonly PrecisionInfo info = ref Precisions[len];
+
+            uint maxLat = info.MaxLat;
+            uint lngMask = info.LngMask;
+
+            uint latN = uLat < maxLat ? uLat + 1u : maxLat;
+            uint latS = uLat > 0u ? uLat - 1u : 0u;
+            uint lngE = (uLng + 1u) & lngMask;
+            uint lngW = (uLng - 1u) & lngMask;
+
+            string east = EncodeFromGrid(uLat, lngE, len);
+            string west = EncodeFromGrid(uLat, lngW, len);
+
+            string north, northEast, northWest;
+            if (latN == uLat)
+            {
+                north = EncodeFromGrid(uLat, uLng, len);
+                northEast = east;
+                northWest = west;
+            }
+            else
+            {
+                north = EncodeFromGrid(latN, uLng, len);
+                northEast = EncodeFromGrid(latN, lngE, len);
+                northWest = EncodeFromGrid(latN, lngW, len);
+            }
+
+            string south, southEast, southWest;
+            if (latS == uLat)
+            {
+                south = EncodeFromGrid(uLat, uLng, len);
+                southEast = east;
+                southWest = west;
+            }
+            else
+            {
+                south = EncodeFromGrid(latS, uLng, len);
+                southEast = EncodeFromGrid(latS, lngE, len);
+                southWest = EncodeFromGrid(latS, lngW, len);
+            }
+
             var result = new Dictionary<Direction, string>(8);
-            foreach (var dir in AllDirections)
-                result[dir] = NeighborFromBox(in bbox, dir, geohash.Length);
+            result.Add(Direction.North, north);
+            result.Add(Direction.NorthEast, northEast);
+            result.Add(Direction.East, east);
+            result.Add(Direction.SouthEast, southEast);
+            result.Add(Direction.South, south);
+            result.Add(Direction.SouthWest, southWest);
+            result.Add(Direction.West, west);
+            result.Add(Direction.NorthWest, northWest);
             return result;
         }
 
         /// <summary>Returns all 32 child sub-hashes (precision + 1) in base-32 order.</summary>
-        public string[] GetSubhashes(string geohash)
+        public unsafe string[] GetSubhashes(string geohash)
         {
             ValidateGeohash(geohash);
             if (geohash.Length >= MaxPrecision)
                 throw new ArgumentException($"Cannot generate subhashes for precision {MaxPrecision}.", nameof(geohash));
 
             int prefixLen = geohash.Length;
-            Span<char> buffer = stackalloc char[prefixLen + 1];
+            char* buf = stackalloc char[MaxPrecision];
             for (int i = 0; i < prefixLen; i++)
-                buffer[i] = char.ToLowerInvariant(geohash[i]);
+            {
+                char c = geohash[i];
+                buf[i] = (c >= 'A' && c <= 'Z') ? (char)(c | 0x20) : c;
+            }
 
+            int outLen = prefixLen + 1;
             var result = new string[32];
             for (int i = 0; i < 32; i++)
             {
-                buffer[prefixLen] = Base32[i];
-                result[i] = buffer.ToString();
+                buf[prefixLen] = Base32[i];
+                result[i] = new string(buf, 0, outLen);
             }
             return result;
         }
 
         /// <summary>Returns the parent geohash (precision - 1).</summary>
-        public string GetParent(string geohash)
+        public unsafe string GetParent(string geohash)
         {
             ValidateGeohash(geohash);
             if (geohash.Length <= 1)
                 throw new ArgumentException("Cannot get parent of a precision-1 geohash.", nameof(geohash));
 
             int parentLen = geohash.Length - 1;
-            Span<char> buffer = stackalloc char[parentLen];
+            char* buf = stackalloc char[MaxPrecision];
             for (int i = 0; i < parentLen; i++)
-                buffer[i] = char.ToLowerInvariant(geohash[i]);
-            return buffer.ToString();
+            {
+                char c = geohash[i];
+                buf[i] = (c >= 'A' && c <= 'Z') ? (char)(c | 0x20) : c;
+            }
+            return new string(buf, 0, parentLen);
         }
 
         /// <summary>Returns true if the string is a syntactically valid geohash (length 1–12, valid base-32 chars).</summary>
         public bool IsValid(string? geohash)
         {
-            if (geohash is null || geohash.Length == 0 || geohash.Length > MaxPrecision) return false;
+            if (geohash is null || (uint)(geohash.Length - 1) >= MaxPrecision) return false;
+            sbyte[] map = DecodeMap;
             for (int i = 0; i < geohash.Length; i++)
             {
-                char c = geohash[i];
-                if (c >= 128 || DecodeMap[c] < 0) return false;
+                uint c = geohash[i];
+                if (c >= 128u || map[c] < 0) return false;
             }
             return true;
         }
 
         // --- Internals ---
 
-        private string NeighborFromBox(
-            in BoundingBox bbox,
-            Direction direction,
-            int precision)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static unsafe void DecodeToGrid(string geohash, out uint uLat, out uint uLng)
         {
-            int directionIndex = (int)direction;
+            if (geohash is null || (uint)(geohash.Length - 1) >= MaxPrecision)
+                ThrowInvalidGeohash(geohash);
 
-            if (directionIndex < 0 || directionIndex >= Offsets.Length)
-                throw new ArgumentOutOfRangeException(
-                    nameof(direction), direction, "Unknown neighbor direction.");
+            int len = geohash!.Length;
+            short[] evenTbl = EvenDeinterleave;
+            short[] oddTbl = OddDeinterleave;
 
-            var (dLat, dLng) = Offsets[directionIndex];
+            uint lat = 0;
+            uint lng = 0;
+            uint badChars = 0;
+            int err = 0;
+            int i = 0;
+            int pairEnd = len & ~1;
 
-            double lat = bbox.CenterLat + dLat * bbox.Height;
-            double lng = bbox.CenterLng + dLng * bbox.Width;
+            fixed (char* p = geohash)
+            {
+                while (i < pairEnd)
+                {
+                    uint c0 = p[i];
+                    uint c1 = p[i + 1];
+                    badChars |= c0 | c1;
+                    int combined = evenTbl[c0 & 127u] | oddTbl[c1 & 127u];
+                    err |= combined;
+                    lat = (lat << 5) | (uint)(combined & 0x1F);
+                    lng = (lng << 5) | (uint)(combined >> 8);
+                    i += 2;
+                }
 
-            return Encode(lat, lng, precision);
+                if (i < len)
+                {
+                    uint c = p[i];
+                    badChars |= c;
+                    int d = evenTbl[c & 127u];
+                    err |= d;
+                    lng = (lng << 3) | (uint)(d >> 10);
+                    lat = (lat << 2) | (uint)((d >> 3) & 3);
+                }
+            }
+
+            if ((badChars >= 128u) | (err < 0))
+                ThrowInvalidGeohash(geohash);
+
+            uLat = lat;
+            uLng = lng;
         }
-
-        /// <summary>Wraps longitude into [-180, 180). E.g. -185 → 175, 185 → -175.</summary>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static double NormalizeLongitude(double longitude) =>
-            GeographicMath.NormalizeLongitude(longitude);
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static double ClampLatitude(double lat) =>
-            lat > 90.0 ? 90.0 : (lat < -90.0 ? -90.0 : lat);
 
         internal static void ValidateGeohash(string geohash)
         {
@@ -255,12 +466,34 @@ namespace Geohash
             if (geohash.Length > MaxPrecision)
                 throw new ArgumentException($"Geohash length cannot exceed {MaxPrecision}.", nameof(geohash));
 
+            sbyte[] map = DecodeMap;
             for (int i = 0; i < geohash.Length; i++)
             {
-                char c = geohash[i];
-                if (c >= 128 || DecodeMap[c] < 0)
-                    throw new ArgumentException($"Invalid character '{c}' at position {i}.", nameof(geohash));
+                uint c = geohash[i];
+                if (c >= 128u || map[c] < 0)
+                    throw new ArgumentException($"Invalid character '{geohash[i]}' at position {i}.", nameof(geohash));
             }
         }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void ThrowInvalidGeohash(string? geohash)
+        {
+            ValidateGeohash(geohash!);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void ThrowPrecisionOutOfRange(int precision) =>
+            throw new ArgumentOutOfRangeException(nameof(precision), precision,
+                $"Precision must be between 1 and {MaxPrecision}.");
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void ThrowLatitudeNotFinite(double latitude) =>
+            throw new ArgumentOutOfRangeException(
+                nameof(latitude), latitude, "Latitude must be finite.");
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void ThrowLongitudeNotFinite(double longitude) =>
+            throw new ArgumentOutOfRangeException(
+                nameof(longitude), longitude, "Longitude must be finite.");
     }
 }
