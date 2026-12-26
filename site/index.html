@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>geohash-dotnet: nearby search and geofencing for .NET</title>
+    <meta name="description" content="Nearby search, geofencing and offline region lookup for .NET, without a spatial database. Links for people and plain-text docs for coding agents.">
+    <meta property="og:title" content="geohash-dotnet">
+    <meta property="og:description" content="Nearby search, geofencing and offline region lookup for .NET, without a spatial database.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://postlagerkarte.github.io/geohash-dotnet/">
+    <meta property="og:image" content="https://raw.githubusercontent.com/postlagerkarte/geohash-dotnet/master/docs/playground-nearby.png">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/postlagerkarte/geohash-dotnet/master/icon.png">
+    <style>
+        :root { color-scheme: light dark; --text: #1c2530; --soft: #55616f; --line: #d5dbe2; --box: #f3f5f8; --link: #0b6b83; --page: #fff; }
+        @media (prefers-color-scheme: dark) {
+            :root { --text: #e4e9ef; --soft: #9aa7b5; --line: #303a46; --box: #1a212a; --link: #5fd0e6; --page: #11161c; }
+        }
+        body { margin: 0; background: var(--page); color: var(--text); font: 17px/1.6 system-ui, sans-serif; }
+        main { max-width: 44rem; margin: 0 auto; padding: 3rem 1.25rem 4rem; }
+        h1 { margin: 0; font-size: 2rem; line-height: 1.2; }
+        h2 { margin: 2.75rem 0 .5rem; font-size: 1.25rem; }
+        a { color: var(--link); }
+        pre { overflow-x: auto; margin: .75rem 0; padding: .9rem 1rem; background: var(--box); border: 1px solid var(--line); border-radius: 6px; font: 14px/1.55 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+        code { font: .9em ui-monospace, Consolas, monospace; }
+        figure { margin: 1.5rem 0 0; }
+        img { display: block; width: 100%; height: auto; border-radius: 6px; }
+        figcaption, .note { color: var(--soft); font-size: .92rem; }
+        figcaption { margin-top: .5rem; }
+        ul { padding-left: 1.2rem; }
+        li { margin: .4rem 0; }
+        .note { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+    </style>
+</head>
+
+<body>
+    <main>
+        <h1>geohash-dotnet</h1>
+        <p>Find what is nearby, or which delivery zone a point is in, in .NET and without a spatial database.</p>
+        <pre>dotnet add package geohash-dotnet</pre>
+
+        <figure>
+            <img src="https://raw.githubusercontent.com/postlagerkarte/geohash-dotnet/master/docs/playground-nearby.png" width="1800" height="780"
+                 alt="A map of Greenwich with a 1 km circle, the geohash cells it touches, and places inside and outside the circle">
+            <figcaption>The database reads only the outlined cells. An exact distance check then keeps the green places and drops the yellow ones.</figcaption>
+        </figure>
+
+        <h2>With a coding agent</h2>
+        <p>Copy this prompt and change the first line to your task:</p>
+        <pre>Add a "stores within 1 km" search to this project using the NuGet package geohash-dotnet.
+First read https://postlagerkarte.github.io/geohash-dotnet/llms.txt</pre>
+        <ul>
+            <li><a href="llms.txt">llms.txt</a>: which class fits which task, and the mistakes that give wrong results without an error</li>
+            <li><a href="llms-full.txt">llms-full.txt</a>: every signature and exception, and recipes that run</li>
+        </ul>
+
+        <h2>By hand</h2>
+        <ul>
+            <li><a href="https://github.com/postlagerkarte/geohash-dotnet#readme">README</a>: what to use for which task, and when you do not need this library</li>
+            <li><a href="https://github.com/postlagerkarte/geohash-dotnet/blob/master/docs/nearby-search-misses-results.md">Your nearby search may lose 9% of its results in Berlin</a></li>
+            <li><a href="https://github.com/postlagerkarte/geohash-dotnet/blob/master/docs/exact-polygons-dateline-poles.md">Exact polygons across the date line and poles</a></li>
+            <li><a href="https://github.com/postlagerkarte/geohash-dotnet/blob/master/docs/zones-from-geojson.md">Load zones from GeoJSON</a></li>
+            <li><a href="https://www.nuget.org/packages/geohash-dotnet">Package on NuGet</a></li>
+        </ul>
+
+        <p class="note">Looking for the interactive map? It used to be at this address and is retired. Its
+            <a href="https://github.com/postlagerkarte/geohash-dotnet/tree/v4.0.0/playground">source code</a> is still in the 4.0.0 version of the repository.</p>
+    </main>
+</body>
+
+</html>

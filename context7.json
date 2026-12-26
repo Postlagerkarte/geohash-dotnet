@@ -8,7 +8,7 @@
   ],
   "excludeFolders": [
     "tests",
-    "playground",
+    "site",
     "benchmarks",
     "bin",
     "obj"

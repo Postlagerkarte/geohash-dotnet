@@ -18,9 +18,9 @@ If a document and `src/` disagree, `src/` is right.
 | `docs/` | Images for the README, articles (`nearby-search-misses-results.md`, `exact-polygons-dateline-poles.md`), `zones-from-geojson.md` (GeoJSON recipe linked from the README), and `upgrading-to-4.md`: what changed for users of each older version. Not in the package |
 | `tests/` | xUnit, `net8.0;net9.0` (467 tests on each target). `TypicalUsageTests.cs` compares whole use cases with brute-force answers. NTS is the reference for `GeoPolygon`; older polygon tests convert NTS polygons with `NetTopologySuiteTestExtensions` |
 | `benchmarks/` | BenchmarkDotNet v0.14.0 suite (`net9.0`, `[MemoryDiagnoser]`) comparing `ZoneIndex` with NetTopologySuite `STRtree` + `PreparedGeometry` and naive loops, plus primitives and coverings |
-| `playground/` | Blazor WebAssembly demo, `net10.0`, uses `src/` by project reference |
+| `site/` | Static page for GitHub Pages: one HTML file, no build. The package page of 4.0.0 links to its root and to `llms.txt`, so both addresses must keep working |
 | `.github/workflows/ci.yml` | GitHub Actions CI: builds, runs tests (`net8.0` and `net9.0`), and packs the NuGet package on pushes and pull requests |
-| `.github/workflows/playground.yml` | Deploys the playground and publishes `llms.txt` (`SKILL.md`) / `llms-full.txt` (`api.md`) on a push to `master` that touches `playground/`, `src/`, or `skills/` |
+| `.github/workflows/pages.yml` | Deploys `site/` and publishes `llms.txt` (`SKILL.md`) / `llms-full.txt` (`api.md`) on a push to `master` that touches `site/` or `skills/` |
 | `azure-pipelines.yml` | Azure Pipelines: builds the solution and runs the tests on `master` and on pull requests |
 | `SECURITY.md` | Security and vulnerability reporting policy |
 | `context7.json` | Context7 documentation indexing configuration |
@@ -33,10 +33,9 @@ dotnet test tests/Geohash.Tests.csproj -c Release
 dotnet test tests/Geohash.Tests.csproj --filter "FullyQualifiedName~PolygonHasher"
 dotnet pack src/Geohash.csproj -c Release
 dotnet run -c Release --project benchmarks -- --filter "*" --job short
-dotnet run --project playground
 ```
 
-Running the tests on all target frameworks needs the .NET 8 and .NET 9 runtimes (or pass `-f net8.0` / `-f net9.0`). The playground, and so the whole solution, needs the .NET 10 SDK.
+Running the tests on all target frameworks needs the .NET 8 and .NET 9 runtimes (or pass `-f net8.0` / `-f net9.0`). The solution builds with the .NET 9 SDK.
 
 ## Invariants
 
@@ -76,8 +75,8 @@ Running the tests on all target frameworks needs the .NET 8 and .NET 9 runtimes 
 ## Known problems
 
 - Holes that touch each other in a closed chain around a pole split the interior in two. `GeoPolygon` accepts them; the cells are right.
-- The playground map comes from OpenFreeMap: no key, but also no uptime guarantee. Its dark style names a few icons that do not exist, which
-  gives harmless console warnings. Without WebGL 2 the playground shows the cells without a map.
+- `docs/playground-area.png`, `docs/playground-nearby.png` and `docs/playground-nine-cells.png` are pictures of a retired demo. The package
+  page of 4.0.0 loads them from `master`: do not delete or rename them.
 
 ## Working rules
 
@@ -85,8 +84,7 @@ Running the tests on all target frameworks needs the .NET 8 and .NET 9 runtimes 
   `Nullable` is on, `AllowUnsafeBlocks` is off (no `unsafe` code), and `IsTrimmable` + `IsAotCompatible` are enabled on `net8.0`.
 - Do not weaken a test to make a change pass. Compare results with brute force or geometry, not with stored output of the new code.
 - For a performance change, first show that the result sets are identical, then measure time and allocation before and after.
-- Public API change: update the XML comments, `api.md`, `SKILL.md`, `README.md`, the C# text generated in `playground/Pages/Home.razor`, and
-  the version. A change of behavior, limits or exceptions belongs in `api.md` too. Update this file if the layout or an invariant changes.
+- Public API change: update the XML comments, `api.md`, `SKILL.md`, `README.md`, and the version. A change of behavior, limits or exceptions belongs in `api.md` too. Update this file if the layout or an invariant changes.
 - `src/Geohash.csproj` stays without package references. `api.md` names the version too.
 - `README.md` is shown on nuget.org: use absolute URLs and no inline HTML.
 - `README.md` explains use cases to people and has only one two-line code example, on purpose. Do not add more: code belongs in `SKILL.md`, `api.md` and `docs/`.
