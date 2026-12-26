@@ -4,111 +4,79 @@
 [![NuGet downloads](https://img.shields.io/nuget/dt/geohash-dotnet)](https://www.nuget.org/packages/geohash-dotnet)
 [![CI](https://github.com/postlagerkarte/geohash-dotnet/actions/workflows/ci.yml/badge.svg)](https://github.com/postlagerkarte/geohash-dotnet/actions/workflows/ci.yml)
 
-Which places are within 1 km? Who delivers to this address? Answer both in .NET, with the database you already have.
+**Nearby search, geofencing, and offline region lookup for .NET — no spatial database, no API keys, zero dependencies.**
 
-[![A map of Greenwich with a 1 km circle, the cells that it touches, and places inside and outside the circle](https://raw.githubusercontent.com/postlagerkarte/geohash-dotnet/master/docs/playground-nearby.png)](https://postlagerkarte.github.io/geohash-dotnet/#r/51.4779,-0.0015,1000,6)
+Find stores within 1 km using a plain database index. Check which delivery zone, neighborhood, or country a GPS point falls in — from your own polygons, offline, in under a microsecond. `geohash-dotnet` handles the tricky geometry inside your app.
 
-*Everything within 1 km of the Royal Observatory in Greenwich. Green places are in the circle. Yellow ones are in a cell but too far
-away. The database never loads the rest. (Sample places.)*
+```bash
+dotnet add package geohash-dotnet
+```
 
-[**Try it on a map**](https://postlagerkarte.github.io/geohash-dotnet/), right in your browser.
+![A map of Greenwich with a 1 km circle, the geohash cells it touches, and places inside and outside the circle](https://raw.githubusercontent.com/postlagerkarte/geohash-dotnet/master/docs/playground-nearby.png)
 
-This page explains what the library can do and when you need it, with almost no code. If a coding agent writes your code, give it
-[these instructions](https://github.com/postlagerkarte/geohash-dotnet/blob/master/skills/geohash-dotnet/SKILL.md). If you
-write it yourself, start with the
-[API reference](https://github.com/postlagerkarte/geohash-dotnet/blob/master/skills/geohash-dotnet/references/api.md).
+*Nearby search in action: your database only scans the outlined cells with a normal index, then an exact distance check keeps the green places and drops the yellow ones.*
 
-## What you can build
+## Start in 10 seconds
 
-### "What is near me?"
+**Using a coding agent?** Copy this prompt and swap the first line for your task:
 
-*Store finders, nearby drivers, listings around an address.*
+```text
+Add a "stores within 1 km" search to this project using the NuGet package geohash-dotnet.
+First read https://raw.githubusercontent.com/postlagerkarte/geohash-dotnet/master/skills/geohash-dotnet/SKILL.md
+```
 
-Picture a grid over the world map in which every cell has a short name. The Cutty Sark in London is in cell `gcpuzu`, about
-760 x 610 m. Such a name is called a geohash. You save it with every place, as ordinary text.
+That short skill guide (also bundled inside the NuGet package at `skills/geohash-dotnet/SKILL.md`) gives your agent the v4 API, decision rules, and silent traps to avoid.
 
-To search, the library lists the cells that your circle touches. Your database looks up those names with a normal index, and
-a distance check removes the few places just outside the circle. There is no need to calculate the distance to every row.
-
-### "Which zones is this point in?"
-
-*Delivery areas, service regions, geofences for vehicles.*
-
-You have areas drawn on a map and a point, such as a customer's address. The library keeps the areas in memory and tells you
-which ones contain the point. Areas can overlap, have holes, or consist of several parts. In our benchmark, a lookup among
-10,000 zones takes less than a microsecond.
-
-### "What is inside this area?"
-
-*Apartments in a part of town, customers in a sales territory, a shape that a user draws.*
-
-Someone looks for an apartment in central Berlin, inside the ring of the city railway. This is the first idea with any shape
-instead of a circle: the library fills the shape with cells, and your database looks them up. An exact check then removes the
-places that are in a cell but outside the line.
-
-[![Central Berlin inside the city railway ring, drawn as a polygon and covered with geohash cells](https://raw.githubusercontent.com/postlagerkarte/geohash-dotnet/master/docs/playground-area.png)](https://postlagerkarte.github.io/geohash-dotnet/)
-
-*The area inside the railway ring, roughly drawn (dashed line), and the cells that cover it.*
-
-## Why not let the model write it?
-
-It can, and the result will probably look right. That is the problem: when this kind of code is wrong, it usually gives no
-error. Some results are just missing.
-
-A common solution for nearby search takes the cell you are in and the 8 cells around it. Here is that method with a 5 km
-search in Berlin. Everything in the pink area is missed, 13% of the circle:
-
-![A 5 km circle in Berlin: the 9 neighboring cells do not cover its western part](https://raw.githubusercontent.com/postlagerkarte/geohash-dotnet/master/docs/playground-nine-cells.png)
-
-The places closest to you are all there, so a quick test passes. The error also depends on where you are, because cells get
-narrower towards the poles.
-[This article](https://github.com/postlagerkarte/geohash-dotnet/blob/master/docs/nearby-search-misses-results.md) measures it.
-
-With the library, your agent does not have to solve this again in every project:
-
-- **The hard cases are done.** Circles and areas work across the date line and around the poles, and areas can have holes.
-- **The results are checked.** The tests compare them with brute-force searches and with NetTopologySuite, an established
-  geometry library. We used AI agents to write version 4 too, which is why these tests matter.
-- **There is less to review.** You get a few calls to a tested package instead of geometry code that somebody has to understand
-  and maintain.
-
-This is all it takes to find out who delivers to an address:
+**Writing it yourself?** Here is offline geofencing / region lookup in two lines:
 
 ```csharp
-var zones = new ZoneIndex<string>(deliveryAreas); // shop names and their areas
-var shops = zones.Find(latitude, longitude);      // who delivers here?
+var zones = new ZoneIndex<string>(deliveryAreas); // zone names and their GeoPolygons
+var matches = zones.Find(latitude, longitude);    // exact, in-memory, < 1 µs
 ```
 
-If all you need is to turn a point into a geohash, let the model write it. That takes about 20 lines. The library is for
-searches and areas.
+Jump straight to the [API reference](https://github.com/postlagerkarte/geohash-dotnet/blob/master/skills/geohash-dotnet/references/api.md) for complete signatures and runnable recipes.
 
-## Give it to your agent
+## Pick the right tool
 
-Describe what you want, and tell your agent where the instructions are. For example:
+| What you're building | Use | How it works |
+|---|---|---|
+| **Nearby search** *(store finders, nearby drivers)* | `Geohasher` + `RadiusHasher` | Store a fixed-length geohash column; query `WHERE Geohash IN (...)`, then filter with `RadiusHasher.GetDistanceMeters`. |
+| **Geofencing & offline reverse geocoding** *(delivery areas, neighborhoods, countries)* | `ZoneIndex<TKey>` | Exact in-memory lookup with no precision tuning. Supports overlapping zones, holes, and multi-part shapes (< 1 µs across 10,000 zones). |
+| **Search inside a custom shape** *(listings in a district or user-drawn area)* | `PolygonHasher` + `GeoPolygon` | Cover the shape with cells (`Intersects`), query your database index, then confirm edge points with `polygon.Contains(lat, lng)`. |
+| **Single-polygon check** | `GeoPolygon.Contains` | Exact point-in-polygon check, borders included, date-line and pole aware. |
+| **Compact cell storage** | `GeohashCompressor` | Merges sibling cells into shorter prefixes (query by matching all prefixes of a point's hash). |
 
-```
-Add a "stores near me" search to this project with the NuGet package geohash-dotnet.
-First read https://postlagerkarte.github.io/geohash-dotnet/llms.txt
-```
+## Why use a library instead of letting an AI write it?
 
-The instructions are a skill: a short file that says which part of the library fits which task, what changed in version 4, and
-which mistakes give wrong results without an error. To keep it in your project, copy the
-[skill folder](https://github.com/postlagerkarte/geohash-dotnet/tree/master/skills/geohash-dotnet) to the place where your agent
-looks for skills. It is also in the NuGet package, but agents usually do not look there on their own.
+An AI can write geohash nearby search in seconds, and your first test will pass. The problem is that geospatial bugs rarely throw — they silently drop results.
 
-## Good to know
+A classic shortcut takes the cell you are in plus its 8 neighbors. Here is that method on a 5 km search in Berlin — everything in the pink area is silently missed (13% of the circle):
 
-- It runs on .NET Core 3.0 and later, including .NET 8+, but not on .NET Framework. It has no dependencies.
-- It runs inside your application. There is no service to call and no API key.
+![A 5 km circle in Berlin where the 9 neighboring cells miss the western 13% of the circle](https://raw.githubusercontent.com/postlagerkarte/geohash-dotnet/master/docs/playground-nine-cells.png)
 
-## More
+Because cells shrink toward the poles and break across the prime meridian, the failure rate changes with location ([full analysis](https://github.com/postlagerkarte/geohash-dotnet/blob/master/docs/nearby-search-misses-results.md)). With `geohash-dotnet`:
 
-- [API reference](https://github.com/postlagerkarte/geohash-dotnet/blob/master/skills/geohash-dotnet/references/api.md), with
-  code, if you do want to write it yourself
-- [Load zones from GeoJSON](https://github.com/postlagerkarte/geohash-dotnet/blob/master/docs/zones-from-geojson.md)
+- **The hard geometry is already solved:** high latitudes, prime meridian borders, date line crossings (like Fiji), poles, and polygons with holes.
+- **Verified against ground truth:** results are tested against brute-force scans and NetTopologySuite.
+- **Less code to review and maintain:** a few calls to a zero-dependency package instead of custom geometry logic in every repo.
+
+**When *not* to use it:** If you truly only need a one-off `Encode`/`Decode` and nothing else, 20 lines of code is fine — though the moment you add neighbors, radius search, or boundary checks, a tested package pays for itself. And if your database already has a spatial index (PostGIS, SQL Server `geography`, MongoDB `2dsphere`, Redis GEO), use it for database queries — **but `ZoneIndex<TKey>` is still a strong reason to add `geohash-dotnet` anyway**: it gives you sub-microsecond, zero-round-trip geofencing and region lookups right in memory, keeping hot paths off your database.
+
+## Quick reference & guardrails
+
+- **Argument order is `(latitude, longitude)`:** `GeoPoint(lat, lng)` — the opposite of GeoJSON, WKT, and NetTopologySuite.
+- **Version 4 has no NetTopologySuite dependency:** polygons use `GeoPolygon` ([upgrading from v1–v3](https://github.com/postlagerkarte/geohash-dotnet/blob/master/docs/upgrading-to-4.md)).
+- **Thread-safe & stateless:** share `Geohasher`, `RadiusHasher`, `PolygonHasher`, `GeohashCompressor`, `GeoPolygon`, and `ZoneIndex<TKey>` as singletons.
+- **Runtime:** targets `netstandard2.1` and `net8.0` (.NET Core 3.0+ and .NET 8+, not .NET Framework). Trim and AOT compatible on .NET 8+, no `unsafe` code, no async methods, no built-in GeoJSON/WKT parser.
+
+## Docs & links
+
+- [API reference](https://github.com/postlagerkarte/geohash-dotnet/blob/master/skills/geohash-dotnet/references/api.md) — signatures, exceptions, traps, and runnable recipes
+- [Agent skill](https://github.com/postlagerkarte/geohash-dotnet/tree/master/skills/geohash-dotnet) — copy into your project's skills folder or read from the NuGet package
+- [Load zones from GeoJSON](https://github.com/postlagerkarte/geohash-dotnet/blob/master/docs/zones-from-geojson.md) — short `System.Text.Json` helper for `Polygon` and `MultiPolygon`
+- [Why 9-cell nearby search misses results](https://github.com/postlagerkarte/geohash-dotnet/blob/master/docs/nearby-search-misses-results.md)
+- [Polygons across the date line and poles](https://github.com/postlagerkarte/geohash-dotnet/blob/master/docs/exact-polygons-dateline-poles.md)
 - [Upgrading to version 4](https://github.com/postlagerkarte/geohash-dotnet/blob/master/docs/upgrading-to-4.md)
-- [Areas across the date line and around the poles](https://github.com/postlagerkarte/geohash-dotnet/blob/master/docs/exact-polygons-dateline-poles.md)
 - [Benchmarks](https://github.com/postlagerkarte/geohash-dotnet/tree/master/benchmarks)
 
-Questions and bugs: [GitHub issues](https://github.com/postlagerkarte/geohash-dotnet/issues).
-License: [MIT](https://github.com/postlagerkarte/geohash-dotnet/blob/master/LICENSE).
+Questions and bugs: [GitHub issues](https://github.com/postlagerkarte/geohash-dotnet/issues). License: [MIT](https://github.com/postlagerkarte/geohash-dotnet/blob/master/LICENSE).
