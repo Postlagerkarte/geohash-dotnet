@@ -14,7 +14,7 @@ If a document and `src/` disagree, `src/` is right.
 | `src/PolygonTopology.cs` | Validity check for `GeoPolygon` and the exact orientation test |
 | `src/Geohash.csproj` | Package metadata and version. Packs `README.md`, `icon.png`, `SKILL.md`, `references/api.md` and `scripts/check-search.cs`; a new skill file needs its own line there |
 | `skills/geohash-dotnet/SKILL.md` | Short instructions for coding agents, shipped in the package. Tools look for this folder name |
-| `skills/geohash-dotnet/references/api.md` | Complete reference for users of the package: signatures, exceptions, traps, recipes. Shipped next to `SKILL.md` |
+| `skills/geohash-dotnet/references/api.md` | Human-first guide and complete API reference for users of the package: walkthroughs, pitfalls, signatures, and exceptions. Shipped next to `SKILL.md` |
 | `skills/geohash-dotnet/scripts/check-search.cs` | Compares any nearby search or zone check with a scan over all places. Must stay one file without a package, and compile with C# 12 on .NET 8 without implicit usings. Not part of the build: run it after an edit, also with a correct and a wrong implementation |
 | `docs/` | Images for the README, articles (`nearby-search-misses-results.md`, `exact-polygons-dateline-poles.md`), `zones-from-geojson.md` (GeoJSON recipe linked from the README), and `upgrading-to-4.md`: what changed for users of each older version. Not in the package |
 | `tests/` | xUnit, `net8.0;net9.0` (467 tests on each target). `TypicalUsageTests.cs` compares whole use cases with brute-force answers. NTS is the reference for `GeoPolygon`; older polygon tests convert NTS polygons with `NetTopologySuiteTestExtensions` |
@@ -89,7 +89,7 @@ Running the tests on all target frameworks needs the .NET 8 and .NET 9 runtimes 
 - `src/Geohash.csproj` stays without package references. `api.md` names the version too.
 - `README.md` is shown on nuget.org: use absolute URLs and no inline HTML.
 - `README.md` explains use cases to people and has only one two-line code example, on purpose. Do not add more: code belongs in `SKILL.md`, `api.md` and `docs/`.
-- In `api.md` the `csharp` blocks must compile as one program and match their `text` blocks. Run them after an edit.
-- `api.md` is read outside this repository: use absolute URLs. Keep the numbers of its traps and recipes, the text refers to them.
+- In `api.md`, each `csharp` block must compile and run as a standalone program (.NET 8+, implicit usings) and match its following `text` block (non-runnable snippets and signatures use `cs`). Run them after an edit.
+- `api.md` is read outside this repository: use absolute URLs for external/repo files and verify internal heading anchors.
 - `SKILL.md`: each `csharp` block is a program of its own, with the results in comments. Keep the file short. It is for what a model
   gets wrong or cannot know, not for a complete reference.
