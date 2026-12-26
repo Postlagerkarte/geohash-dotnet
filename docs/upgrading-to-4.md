@@ -49,10 +49,10 @@ Then continue with the next section.
 ## From 3.0.0
 
 - `PolygonHasher` takes a `GeoPolygon`, and NetTopologySuite is no longer a dependency. Convert a NetTopologySuite `Polygon`
-  by swapping `(X = longitude, Y = latitude)` to `GeoPoint(latitude, longitude)`:
+  with named arguments, because it has longitude first (X) and `GeoPoint` has latitude first:
   ```cs
   static GeoPoint[] ToPoints(NetTopologySuite.Geometries.LineString ring) =>
-      ring.Coordinates.Select(c => new GeoPoint(c.Y, c.X)).ToArray();
+      ring.Coordinates.Select(c => new GeoPoint(Longitude: c.X, Latitude: c.Y)).ToArray();
 
   static GeoPolygon ToGeoPolygon(NetTopologySuite.Geometries.Polygon polygon) =>
       new(ToPoints(polygon.ExteriorRing), polygon.InteriorRings.Select(ToPoints));

@@ -1,7 +1,7 @@
 # Load zones from GeoJSON
 
 The library does not read GeoJSON itself, but a short function is enough. GeoJSON puts longitude first and `GeoPoint` takes
-latitude first, so the function swaps them. It reads a `Polygon` or a `MultiPolygon`, with holes:
+latitude first, so the function names the arguments. It reads a `Polygon` or a `MultiPolygon`, with holes:
 
 ```csharp
 using System.Text.Json;
@@ -15,7 +15,7 @@ static IEnumerable<GeoPolygon> FromGeoJson(string geometry)
 
     foreach (var part in JsonSerializer.Deserialize<double[][][][]>(parts)!)
     {
-        var rings = part.Select(ring => ring.Select(position => new GeoPoint(position[1], position[0])));
+        var rings = part.Select(ring => ring.Select(position => new GeoPoint(Longitude: position[0], Latitude: position[1])));
         yield return new GeoPolygon(rings.First(), rings.Skip(1)); // the outline, then the holes
     }
 }

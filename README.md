@@ -64,7 +64,7 @@ Because cells shrink toward the poles and break across the prime meridian, the f
 
 ## Quick reference & guardrails
 
-- **Argument order is `(latitude, longitude)`:** `GeoPoint(lat, lng)` — the opposite of GeoJSON, WKT, and NetTopologySuite.
+- **Argument order is `(latitude, longitude)`**, as in Google Maps and Leaflet. GeoJSON, WKT, and NetTopologySuite put longitude first, so swap when you convert.
 - **Version 4 has no NetTopologySuite dependency:** polygons use `GeoPolygon` ([upgrading from v1–v3](https://github.com/postlagerkarte/geohash-dotnet/blob/master/docs/upgrading-to-4.md)).
 - **Thread-safe & stateless:** share `Geohasher`, `RadiusHasher`, `PolygonHasher`, `GeohashCompressor`, `GeoPolygon`, and `ZoneIndex<TKey>` as singletons.
 - **Runtime:** targets `netstandard2.1` and `net8.0` (.NET Core 3.0+ and .NET 8+, not .NET Framework). Trim and AOT compatible on .NET 8+, no `unsafe` code, no async methods, no built-in GeoJSON/WKT parser.
