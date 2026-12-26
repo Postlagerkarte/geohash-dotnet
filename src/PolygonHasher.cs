@@ -241,9 +241,15 @@ namespace Geohash
                 },
                 local =>
                 {
-                    if (local.Count == 0) return;
-                    lock (sync) results.UnionWith(local);
+                    if (local.Count == 0 || cancellationToken.IsCancellationRequested) return;
+                    lock (sync)
+                    {
+                        if (cancellationToken.IsCancellationRequested) return;
+                        results.UnionWith(local);
+                    }
                 });
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             completedCells = sharedCompleted;
             lastReportedPercent = sharedLastPercent;
