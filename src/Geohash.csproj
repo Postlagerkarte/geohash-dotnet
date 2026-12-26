@@ -42,6 +42,7 @@ How to upgrade: https://github.com/postlagerkarte/geohash-dotnet/blob/master/doc
     <None Include="..\icon.png" Pack="true" PackagePath="\" />
     <None Include="..\README.md" Pack="true" PackagePath="\" />
     <None Include="..\skills\geohash-dotnet\SKILL.md" Pack="true" PackagePath="skills\geohash-dotnet\" />
+    <None Include="..\skills\geohash-dotnet\scripts\check-search.cs" Pack="true" PackagePath="skills\geohash-dotnet\scripts\" />
     <None Include="..\skills\geohash-dotnet\references\api.md" Pack="true" PackagePath="skills\geohash-dotnet\references\" />
   </ItemGroup>
 

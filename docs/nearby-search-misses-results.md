@@ -181,4 +181,6 @@ For 1 km in Berlin this gives 14 cells on average, with 2.0 times the area of th
 point. You still need the distance filter, and the precision must be the length of the hashes in your column.
 
 Whichever fix you choose, add one test: compare the result with a loop over all rows, at your highest latitude and with your largest
-radius.
+radius. If you do not want to write that test,
+[check-search.cs](https://github.com/postlagerkarte/geohash-dotnet/blob/master/skills/geohash-dotnet/scripts/check-search.cs) is a
+single file that does it. Put a call to your search into it. It does not need this library.

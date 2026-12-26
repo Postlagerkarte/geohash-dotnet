@@ -12,9 +12,10 @@ If a document and `src/` disagree, `src/` is right.
 | `src/` | The library: `Geohasher`, `RadiusHasher`, `PolygonHasher`, `GeoPolygon`, `ZoneIndex`, `GeohashCompressor`, `BoundingBox`, `Precision`, enums |
 | `src/PolygonPlane.cs` | Lays out the rings of a `GeoPolygon` with continuous longitudes; date line, poles, copies of holes |
 | `src/PolygonTopology.cs` | Validity check for `GeoPolygon` and the exact orientation test |
-| `src/Geohash.csproj` | Package metadata and version. Packs `README.md`, `icon.png`, `SKILL.md` and `references/api.md`; a new skill file needs its own line there |
+| `src/Geohash.csproj` | Package metadata and version. Packs `README.md`, `icon.png`, `SKILL.md`, `references/api.md` and `scripts/check-search.cs`; a new skill file needs its own line there |
 | `skills/geohash-dotnet/SKILL.md` | Short instructions for coding agents, shipped in the package. Tools look for this folder name |
 | `skills/geohash-dotnet/references/api.md` | Complete reference for users of the package: signatures, exceptions, traps, recipes. Shipped next to `SKILL.md` |
+| `skills/geohash-dotnet/scripts/check-search.cs` | Compares any nearby search or zone check with a scan over all places. Must stay one file without a package, and compile with C# 12 on .NET 8 without implicit usings. Not part of the build: run it after an edit, also with a correct and a wrong implementation |
 | `docs/` | Images for the README, articles (`nearby-search-misses-results.md`, `exact-polygons-dateline-poles.md`), `zones-from-geojson.md` (GeoJSON recipe linked from the README), and `upgrading-to-4.md`: what changed for users of each older version. Not in the package |
 | `tests/` | xUnit, `net8.0;net9.0` (467 tests on each target). `TypicalUsageTests.cs` compares whole use cases with brute-force answers. NTS is the reference for `GeoPolygon`; older polygon tests convert NTS polygons with `NetTopologySuiteTestExtensions` |
 | `benchmarks/` | BenchmarkDotNet v0.14.0 suite (`net9.0`, `[MemoryDiagnoser]`) comparing `ZoneIndex` with NetTopologySuite `STRtree` + `PreparedGeometry` and naive loops, plus primitives and coverings |

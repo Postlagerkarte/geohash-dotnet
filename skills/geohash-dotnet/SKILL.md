@@ -111,5 +111,12 @@ exceeded (pass a higher value only if you intentionally need a larger covering).
 - A polygon edge longer than 180 degrees of longitude. It is read as crossing the date line, so a rectangle from -100 to 100 covers
   the Pacific side. Add corners at longitude 0. Polygons that do cross the date line only need longitudes within ±180.
 
+## Check a search or zone check, with or without this library
+
+Copy [scripts/check-search.cs](scripts/check-search.cs) and put a call to the code into `YourSearch` or `YourZoneCheck`. It compares the
+code with a scan over all places in Greenwich, Berlin, Tromsø and Fiji, and prints examples of lost results. It needs no package. If only
+Fiji fails and there is no data near longitude 180, the code is fine. If that file was not copied with this one:
+https://raw.githubusercontent.com/postlagerkarte/geohash-dotnet/master/skills/geohash-dotnet/scripts/check-search.cs
+
 Signatures, exceptions, poles and more recipes: [references/api.md](references/api.md). If that file was not copied with this one:
 https://github.com/postlagerkarte/geohash-dotnet/blob/master/skills/geohash-dotnet/references/api.md
