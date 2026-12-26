@@ -54,7 +54,7 @@ A classic shortcut takes the cell you are in plus its 8 neighbors. Here is that 
 
 ![A 5 km circle in Berlin where the 9 neighboring cells miss the western 13% of the circle](https://raw.githubusercontent.com/postlagerkarte/geohash-dotnet/master/docs/playground-nine-cells.png)
 
-Because cells shrink toward the poles and break across the prime meridian, the failure rate changes with location ([full analysis](https://github.com/postlagerkarte/geohash-dotnet/blob/master/docs/nearby-search-misses-results.md)). With `geohash-dotnet`:
+Because cells get narrower toward the poles, the failure rate changes with location ([full analysis](https://github.com/postlagerkarte/geohash-dotnet/blob/master/docs/nearby-search-misses-results.md)). With `geohash-dotnet`:
 
 - **The hard geometry is already solved:** high latitudes, prime meridian borders, date line crossings (like Fiji), poles, and polygons with holes.
 - **Verified against ground truth:** results are tested against brute-force scans and NetTopologySuite.
