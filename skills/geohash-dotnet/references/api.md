@@ -27,6 +27,9 @@ Human introduction: [README.md](https://github.com/postlagerkarte/geohash-dotnet
 | Cells around one cell | `GetNeighbors` (8, not including the cell itself); for a distance in meters use `RadiusHasher` |
 | Check untrusted hash text | `IsValid` (never throws) |
 
+For points within a radius in a SQL table with latitude and longitude columns, and no data near the date line or the poles, a box also
+works, without this library: `lat ± meters / 111_000` and `lng ± meters / 111_000 / cos(lat)` (`Math.Cos` takes radians), then the exact distance.
+
 Do not implement "nearby" as a prefix match. Adjacent points can have no common prefix (see `gcpuzgr8s` / `u10hb522e`, 69 m
 apart at the prime meridian).
 

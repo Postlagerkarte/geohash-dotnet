@@ -24,15 +24,18 @@ Code written from memory is often for an older version. In version 4:
 |---|---|
 | Which zones contain this point? (geofence, delivery zone) | `ZoneIndex<TKey>`: in memory, exact, no geohashes and no precision |
 | Is a point in this one polygon? | `polygon.Contains(lat, lng)`: exact |
-| Which database rows are within a radius? | Column with `Encode(lat, lng, P)`, cells from `RadiusHasher` in an `IN` list, then `RadiusHasher.GetDistanceMeters` |
+| Which database rows are within a radius? | If a box is enough (see below), a box. Otherwise a column with `Encode(lat, lng, P)`, cells from `RadiusHasher` in an `IN` list, then `RadiusHasher.GetDistanceMeters` |
 | Which database rows are in a polygon? | The same column, cells from `PolygonHasher` with `Intersects`, then `polygon.Contains` |
 | Which of a few thousand points in memory are nearby? | A loop with `RadiusHasher.GetDistanceMeters`, no geohashes |
 
-Do not write your own polygon, cell covering or date line code. `GeoPolygon`, `PolygonHasher`, `RadiusHasher` and `ZoneIndex` handle
-holes and the date line. Own code often fails there, for example in Fiji.
+The usual ray casting loop is right for one simple polygon in Berlin, but gives wrong answers for a polygon across the date line, for
+example in Fiji. `GeoPolygon`, `PolygonHasher`, `RadiusHasher` and `ZoneIndex` handle the date line, the poles and holes.
 
 Do not use this library when:
 
+- a box is enough: a radius search in a SQL table with latitude and longitude columns, and no data near the date line or the poles.
+  Select `lat ± meters / 111_000` and `lng ± meters / 111_000 / cos(lat)` (`Math.Cos` takes radians), then check the exact distance. Do not use 111,320: that box
+  is smaller than the circle. For very large tables, or stores that only look up keys, consider the geohash column.
 - you are running database spatial queries and the database already has a spatial index (PostGIS, SQL Server `geography`, MongoDB `2dsphere`, Redis GEO). Use that index for database queries (`ZoneIndex<TKey>` still works well for in-memory geofencing without a DB round-trip).
 - you need only a plain encode and do not want a dependency. The algorithm is about 20 lines.
 - you need the k nearest neighbors, WKT or GeoJSON parsing, or .NET Framework. It has none of these.

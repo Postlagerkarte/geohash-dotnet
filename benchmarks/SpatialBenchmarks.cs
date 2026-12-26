@@ -11,6 +11,8 @@ namespace Geohash.Benchmarks;
 [CategoriesColumn]
 public class SpatialBenchmarks
 {
+    private const int LookupPoints = 10_000;
+
     private static readonly List<int> EmptyMatches = new(0);
 
     private readonly Geohasher _geohasher = new();
@@ -31,8 +33,8 @@ public class SpatialBenchmarks
     private STRtree<(int Id, IPreparedGeometry Prepared)> _ntsTree1k = null!;
     private STRtree<(int Id, IPreparedGeometry Prepared)> _ntsTree10k = null!;
 
-    private double _queryLat;
-    private double _queryLng;
+    // Many different points: the same point again and again stays in the CPU caches and looks several times faster than real use.
+    private (double Lat, double Lng)[] _queries = Array.Empty<(double, double)>();
 
     private GeoPolygon _cityPolygon300 = null!;
     private GeoPolygon _countryPolygon2000 = null!;
@@ -63,14 +65,13 @@ public class SpatialBenchmarks
 
             _ntsZones10k[i] = (i, ntsPolygon);
             _geoZones10k[i] = (i, geoPolygon);
-
-            if (i == 500)
-            {
-                // Guaranteed strictly inside zone 500 (Present in both the 1k prefix and the full 10k dataset).
-                _queryLat = centerLat + 0.005;
-                _queryLng = centerLng + 0.005;
-            }
         }
+
+        // Evenly spread over the area of the zone centers. An own seed, so that the zones do not depend on the points.
+        var queryRng = new Random(43);
+        _queries = new (double Lat, double Lng)[LookupPoints];
+        for (int i = 0; i < _queries.Length; i++)
+            _queries[i] = (36.5 + queryRng.NextDouble() * 27.0, -8.5 + queryRng.NextDouble() * 38.0);
 
         _geoZones1k = _geoZones10k[..1_000];
         _ntsZones1k = _ntsZones10k[..1_000];
@@ -81,8 +82,8 @@ public class SpatialBenchmarks
         _ntsTree10k = BuildNtsTree(_ntsZones10k);
 
         // Warm up NTS PreparedPolygon internal locators and verify identical lookup results across all 3 methods.
-        VerifyAgreement(_zoneIndex1k, _ntsTree1k, _geoZones1k, _queryLat, _queryLng);
-        VerifyAgreement(_zoneIndex10k, _ntsTree10k, _geoZones10k, _queryLat, _queryLng);
+        VerifyAgreement(_zoneIndex1k, _ntsTree1k, _geoZones1k);
+        VerifyAgreement(_zoneIndex10k, _ntsTree10k, _geoZones10k);
 
         // 300-vertex city polygon (~30 km across around Berlin, ~39k cells at precision 7).
         _cityPolygon300 = ToGeoPolygon(CreateStarNtsPolygon(
@@ -98,36 +99,60 @@ public class SpatialBenchmarks
     // ---------- a. Geofencing: Single Lookup (1,000 zones) ----------
 
     [BenchmarkCategory("GeofenceFind1k")]
-    [Benchmark(Baseline = true)]
-    public IReadOnlyList<int> ZoneIndex_Find_1k() =>
-        _zoneIndex1k.Find(_queryLat, _queryLng);
+    [Benchmark(Baseline = true, OperationsPerInvoke = LookupPoints)]
+    public int ZoneIndex_Find_1k()
+    {
+        int hits = 0;
+        foreach (var (lat, lng) in _queries) hits += _zoneIndex1k.Find(lat, lng).Count;
+        return hits;
+    }
 
     [BenchmarkCategory("GeofenceFind1k")]
-    [Benchmark]
-    public List<int> NtsStrTreePrepared_Find_1k() =>
-        FindWithNts(_ntsTree1k, _queryLat, _queryLng);
+    [Benchmark(OperationsPerInvoke = LookupPoints)]
+    public int NtsStrTreePrepared_Find_1k()
+    {
+        int hits = 0;
+        foreach (var (lat, lng) in _queries) hits += FindWithNts(_ntsTree1k, lat, lng).Count;
+        return hits;
+    }
 
     [BenchmarkCategory("GeofenceFind1k")]
-    [Benchmark]
-    public List<int> NaiveGeoPolygonLoop_Find_1k() =>
-        FindWithLoop(_geoZones1k, _queryLat, _queryLng);
+    [Benchmark(OperationsPerInvoke = LookupPoints)]
+    public int NaiveGeoPolygonLoop_Find_1k()
+    {
+        int hits = 0;
+        foreach (var (lat, lng) in _queries) hits += FindWithLoop(_geoZones1k, lat, lng).Count;
+        return hits;
+    }
 
     // ---------- a. Geofencing: Single Lookup (10,000 zones) ----------
 
     [BenchmarkCategory("GeofenceFind10k")]
-    [Benchmark(Baseline = true)]
-    public IReadOnlyList<int> ZoneIndex_Find_10k() =>
-        _zoneIndex10k.Find(_queryLat, _queryLng);
+    [Benchmark(Baseline = true, OperationsPerInvoke = LookupPoints)]
+    public int ZoneIndex_Find_10k()
+    {
+        int hits = 0;
+        foreach (var (lat, lng) in _queries) hits += _zoneIndex10k.Find(lat, lng).Count;
+        return hits;
+    }
 
     [BenchmarkCategory("GeofenceFind10k")]
-    [Benchmark]
-    public List<int> NtsStrTreePrepared_Find_10k() =>
-        FindWithNts(_ntsTree10k, _queryLat, _queryLng);
+    [Benchmark(OperationsPerInvoke = LookupPoints)]
+    public int NtsStrTreePrepared_Find_10k()
+    {
+        int hits = 0;
+        foreach (var (lat, lng) in _queries) hits += FindWithNts(_ntsTree10k, lat, lng).Count;
+        return hits;
+    }
 
     [BenchmarkCategory("GeofenceFind10k")]
-    [Benchmark]
-    public List<int> NaiveGeoPolygonLoop_Find_10k() =>
-        FindWithLoop(_geoZones10k, _queryLat, _queryLng);
+    [Benchmark(OperationsPerInvoke = LookupPoints)]
+    public int NaiveGeoPolygonLoop_Find_10k()
+    {
+        int hits = 0;
+        foreach (var (lat, lng) in _queries) hits += FindWithLoop(_geoZones10k, lat, lng).Count;
+        return hits;
+    }
 
     // ---------- a. Geofencing: Index Build (1,000 & 10,000 zones) ----------
 
@@ -283,23 +308,28 @@ public class SpatialBenchmarks
     private void VerifyAgreement(
         ZoneIndex<int> zoneIndex,
         STRtree<(int Id, IPreparedGeometry Prepared)> ntsTree,
-        (int Id, GeoPolygon Polygon)[] geoZones,
-        double lat,
-        double lng)
+        (int Id, GeoPolygon Polygon)[] geoZones)
     {
-        IReadOnlyList<int> zoneHits = zoneIndex.Find(lat, lng);
-        List<int> loopHits = FindWithLoop(geoZones, lat, lng);
-        List<int> ntsHits = FindWithNts(ntsTree, lat, lng);
-
-        if (zoneHits.Count == 0 ||
-            !zoneHits.SequenceEqual(loopHits) ||
-            !ntsHits.OrderBy(id => id).SequenceEqual(zoneHits))
+        int hits = 0;
+        foreach (var (lat, lng) in _queries)
         {
-            throw new InvalidOperationException(
-                $"Geofence benchmark mismatch at ({lat}, {lng}): " +
-                $"ZoneIndex=[{string.Join(",", zoneHits)}], " +
-                $"NTS=[{string.Join(",", ntsHits)}], " +
-                $"Loop=[{string.Join(",", loopHits)}].");
+            IReadOnlyList<int> zoneHits = zoneIndex.Find(lat, lng);
+            List<int> loopHits = FindWithLoop(geoZones, lat, lng);
+            List<int> ntsHits = FindWithNts(ntsTree, lat, lng);
+            hits += zoneHits.Count;
+
+            if (!zoneHits.SequenceEqual(loopHits) ||
+                !ntsHits.OrderBy(id => id).SequenceEqual(zoneHits))
+            {
+                throw new InvalidOperationException(
+                    $"Geofence benchmark mismatch at ({lat}, {lng}): " +
+                    $"ZoneIndex=[{string.Join(",", zoneHits)}], " +
+                    $"NTS=[{string.Join(",", ntsHits)}], " +
+                    $"Loop=[{string.Join(",", loopHits)}].");
+            }
         }
+
+        if (hits == 0) throw new InvalidOperationException("Geofence benchmark: no lookup point is in a zone.");
+        Console.WriteLine($"// {geoZones.Length} zones: {(double)hits / _queries.Length:0.00} zones per lookup point");
     }
 }

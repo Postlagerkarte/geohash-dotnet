@@ -11,12 +11,8 @@ This post walks through four small, concrete pieces of `geohash-dotnet` that sol
 
 1. **Continuous-longitude unrolling and polar caps** (`PolygonPlane`)
 2. **Exact orientation with zero-allocation fallback** (`PolygonTopology`)
-3. **Immutable flat-array BVH for sub-microsecond geofencing** (`ZoneIndex`)
+3. **Immutable flat-array BVH for fast geofencing** (`ZoneIndex`)
 4. **Honest trade-offs**—when not to use this model
-
-You can try the date-line and Arctic cases in the interactive playground:
-[Fiji across the date line](https://postlagerkarte.github.io/geohash-dotnet/#p/fiji) and the
-[Arctic date line](https://postlagerkarte.github.io/geohash-dotnet/) radius demo.
 
 ## 1. Why antimeridian polygons break naive code (and NetTopologySuite)
 
@@ -162,7 +158,7 @@ node stores a bounding box and a direction bitmask (`West`, `East`, `SameX`, `So
   It then casts an even-odd ray from two vertices of each hole (since no single ring can touch both) to confirm every hole lies
   inside the exterior ring and outside all other holes.
 
-## 4. From valid polygons to sub-microsecond geofencing (`ZoneIndex`)
+## 4. From valid polygons to fast geofencing (`ZoneIndex`)
 
 If your zones fit in memory and you only need to know which polygons contain a point, you do not need geohashes or a precision
 choice at all. [`ZoneIndex<TKey>`](https://github.com/postlagerkarte/geohash-dotnet/blob/master/src/ZoneIndex.cs) wraps any
@@ -186,11 +182,14 @@ On the polygon side, `GeoPolygon.Contains` groups consecutive edges into `EdgeBl
 only when every edge inside it would be skipped by the single-edge test.
 
 In the [benchmarks](https://github.com/postlagerkarte/geohash-dotnet/tree/master/benchmarks) (.NET 9, 10,000 zones of 30 to 300
-corners across Europe):
+corners across Europe, 10,000 different points):
 
 - Building the `ZoneIndex`: **9.2 ms**
-- One lookup: **0.76 µs**
-- Looping over every polygon: **105 µs**
+- One lookup: **0.86 µs**
+- Looping over every polygon: **136 µs**
+
+These zones overlap little. The more zones contain a point, the longer its lookup takes: about 4 µs with 1.5 zones per point on
+average, and about 14 µs with 6.
 
 ## 5. Honest trade-offs
 

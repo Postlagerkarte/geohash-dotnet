@@ -1,7 +1,7 @@
 # Your nearby search may lose 9% of its results in Berlin
 
-*I maintain [geohash-dotnet](https://github.com/postlagerkarte/geohash-dotnet), the library used in the program below. Two of the
-three fixes at the end do not need it.*
+*I maintain [geohash-dotnet](https://github.com/postlagerkarte/geohash-dotnet), the library used in the program below. Three of the
+four fixes at the end do not need it.*
 
 You have a table of places and a database without spatial functions. A user asks what is within 1 km. A common solution uses
 geohashes, short strings that each name a rectangle on the Earth:
@@ -40,11 +40,10 @@ search has a gap, wherever the user stands.
 The width has a second problem. It shrinks with the cosine of the latitude. A cell with 5 characters is 4.89 km wide at the
 equator, 2.97 km in Berlin and 2.43 km in Helsinki. The height stays the same.
 
-![Map of Berlin with a circle of 5 km around a point and the 9 geohash cells of precision 5 around it. The parts of the circle outside the 9 cells are marked: places there are missing from the result.](https://raw.githubusercontent.com/postlagerkarte/geohash-dotnet/master/docs/playground-nine-cells.png)
+![Map of Berlin with a circle of 5 km around a point and the 9 geohash cells of precision 5 around it. The parts of the circle outside the 9 cells are marked: places there are missing from the result.](https://raw.githubusercontent.com/postlagerkarte/geohash-dotnet/master/docs/nine-cells-berlin.png)
 
 *A 5 km circle in Berlin and the 9 cells of precision 5. From this position they miss 13% of the circle; the average over many
-positions is 8.5%. You can move the circle yourself in the [playground](https://postlagerkarte.github.io/geohash-dotnet/): choose
-Radius and "Berlin 5 km, 9 cells".*
+positions is 8.5%.*
 
 ## How much is lost
 
@@ -151,7 +150,25 @@ then: number of rings times the smaller side must be at least the radius.
 If your database has one, use it and forget about cells. In PostGIS that is a `geography` column with a GiST index, and
 `ST_DWithin` for the search. SQL Server has `geography` and spatial indexes too.
 
-## Fix 3: calculate the cells that the circle touches
+## Fix 3: use a plain box instead of geohashes
+
+If your database can filter on two number columns, you may not need geohashes at all. Select the rows in a box around the user, then
+calculate the real distance:
+
+```cs
+double dLat = radiusMeters / 111_000, dLng = dLat / Math.Cos(lat * Math.PI / 180);
+// SELECT ... WHERE lat BETWEEN @lat - @dLat AND @lat + @dLat AND lng BETWEEN @lng - @dLng AND @lng + @dLng, then filter by distance
+```
+
+Two details matter. Use 111,000 meters per degree and not the common 111,320, which makes the box a little smaller than the circle.
+And divide by the cosine of the latitude, or the box is too narrow. In my test this box contained the whole circle up to a radius of
+100 km at latitude 80. It loads about 1.3 rows for each one that you keep.
+
+It fails at the date line, because the longitude jumps from 180 to -180 there. For searches right next to that line in Fiji, the box
+lost a third of the points within 1 km. Also, a normal index narrows down only one of the two ranges, so in a very large table the
+database can read a whole strip of the map.
+
+## Fix 4: calculate the cells that the circle touches
 
 This is what `RadiusHasher` does. It returns every cell that the circle touches, for any radius and latitude:
 
