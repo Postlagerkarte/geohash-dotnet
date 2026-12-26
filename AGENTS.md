@@ -88,7 +88,7 @@ Running the tests on all target frameworks needs the .NET 8 and .NET 9 runtimes 
 - Public API change: update the XML comments, `api.md`, `SKILL.md`, `README.md`, and the version. A change of behavior, limits or exceptions belongs in `api.md` too. Update this file if the layout or an invariant changes.
 - `src/Geohash.csproj` stays without package references. `api.md` names the version too.
 - `README.md` is shown on nuget.org: use absolute URLs and no inline HTML.
-- `README.md` explains use cases to people and has only one two-line code example, on purpose. Do not add more: code belongs in `SKILL.md`, `api.md` and `docs/`.
+- `README.md` explains use cases to people and has only one short code example, on purpose. Do not add more: code belongs in `SKILL.md`, `api.md` and `docs/`.
 - In `api.md`, each `csharp` block must compile and run as a standalone program (.NET 8+, implicit usings) and match its following `text` block (non-runnable snippets and signatures use `cs`). Run them after an edit.
 - `api.md` is read outside this repository: use absolute URLs for external/repo files and verify internal heading anchors.
 - `SKILL.md`: each `csharp` block is a program of its own, with the results in comments. Keep the file short. It is for what a model
