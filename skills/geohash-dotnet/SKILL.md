@@ -15,6 +15,8 @@ Code written from memory is often for an older version. In version 4:
 - `RadiusHasher.GetHashes` requires a precision.
 - There are no async methods. `GetHashesAsync` is gone.
 - `ZoneIndex<TKey>` is new.
+- Since 4.1, `GeoCircle(new GeoPoint(lat, lng), radiusMeters)` is a spherical zone. `GeoPolygon` and `GeoCircle` derive from `GeoShape`;
+  use an explicit `(TKey key, GeoShape shape)[]` for a mixed `ZoneIndex<TKey>`. Circle-only and polygon-only arrays work directly.
 - Version 1 read NetTopologySuite polygons as (X = latitude, Y = longitude). Since 2.0.0 it is (X = longitude, Y = latitude). Code from
   version 1 compiles after small changes and then returns cells in the wrong place: swap the points.
 
@@ -24,6 +26,7 @@ Code written from memory is often for an older version. In version 4:
 |---|---|
 | Which zones contain this point? (geofence, delivery zone) | `ZoneIndex<TKey>`: in memory, exact, no geohashes and no precision |
 | Is a point in this one polygon? | `polygon.Contains(lat, lng)`: exact |
+| Is a point within a fixed center/radius zone? | `GeoCircle.Contains(lat, lng)`: spherical distance, constant-size storage |
 | Which database rows are within a radius? | If a box is enough (see below), a box. Otherwise a column with `Encode(lat, lng, P)`, cells from `RadiusHasher` in an `IN` list, then `RadiusHasher.GetDistanceMeters` |
 | Which database rows are in a polygon? | The same column, cells from `PolygonHasher` with `Intersects`, then `polygon.Contains` |
 | Which of a few thousand points in memory are nearby? | A loop with `RadiusHasher.GetDistanceMeters`, no geohashes |
@@ -44,6 +47,8 @@ Do not use this library when:
 
 Build the index once and share it: it is immutable and thread-safe. If the zones change, build a new one. For a zone with several
 parts (`MultiPolygon`), add the same key once per part.
+Circle zones use the same mean Earth radius as `RadiusHasher`, not an ellipsoid or a polygon approximation. Their boundary is included
+subject to floating-point rounding; a radius of zero matches only the center (all longitudes at a pole).
 
 ```csharp
 using Geohash;

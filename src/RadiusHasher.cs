@@ -812,19 +812,7 @@ namespace Geohash
             double lat1Rad,
             double cosLat1,
             double lat2Deg,
-            double dLngDeg)
-        {
-            double lat2Rad = lat2Deg * DegToRad;
-
-            double sinLat = Math.Sin((lat2Rad - lat1Rad) * 0.5);
-            double sinLng = Math.Sin(dLngDeg * (DegToRad * 0.5));
-
-            double term =
-                sinLat * sinLat +
-                cosLat1 * CosLatitude(lat2Deg) * sinLng * sinLng;
-
-            return Clamp(term, 0.0, 1.0);
-        }
+            double dLngDeg) => GeographicMath.HaversineTerm(lat1Rad, cosLat1, lat2Deg, dLngDeg);
 
         private static void ValidateLatitude(double latitude)
         {
@@ -849,13 +837,7 @@ namespace Geohash
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static double CosLatitude(double latitude)
-        {
-            if (latitude == -90.0 || latitude == 90.0)
-                return 0.0;
-
-            return Math.Cos(latitude * DegToRad);
-        }
+        private static double CosLatitude(double latitude) => GeographicMath.CosLatitude(latitude);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static double Clamp(double value, double min, double max) =>

@@ -1,6 +1,6 @@
 # geohash-dotnet Guide and API Reference
 
-Use `geohash-dotnet` 4.0.0 to find nearby places, check geofences, and query polygons in .NET. Install the package from NuGet:
+Use `geohash-dotnet` 4.1.0 to find nearby places, check geofences, and query polygons in .NET. Install the package from NuGet:
 
 ```bash
 dotnet add package geohash-dotnet
@@ -98,11 +98,35 @@ In EF Core, replace `cafes` with `dbContext.Cafes`. In Dapper, query `SELECT * F
 
 ## Guide 2: Geofencing and region lookup (`ZoneIndex`)
 
-`ZoneIndex<TKey>` checks which polygons contain a point in memory. It gives exact answers directly from coordinates, without geohashes or precision. Use it for delivery zones, geofences, or regional rules.
+`ZoneIndex<TKey>` checks which polygons or circles contain a point in memory, directly from coordinates, without geohashes or precision. Use it for delivery zones, geofences, or regional rules.
+
+For a radius-based zone, use `new GeoCircle(new GeoPoint(lat, lng), radiusMeters)`. It stores a center and precomputed spherical
+distance terms rather than polygon vertices. Circle-only `(key, GeoCircle)` arrays work directly; for mixed zones, use an explicit
+`(TKey key, GeoShape shape)[]`. `GeoPolygon` and `GeoCircle` both derive from `GeoShape`.
+Circle edges are not polygon edges: a circle uses the same mean spherical Earth as `RadiusHasher`, while polygon edges are straight
+in latitude/longitude degrees. An approximating polygon may disagree near the circular boundary.
+
+```csharp
+using Geohash;
+
+var zones = new ZoneIndex<string>(new (string key, GeoShape shape)[]
+{
+    ("nearby", new GeoCircle(new GeoPoint(52.52, 13.405), 1_000)),
+    ("district", new GeoPolygon(new GeoPoint[]
+    {
+        new(52.50, 13.38), new(52.50, 13.43), new(52.54, 13.43), new(52.54, 13.38),
+    })),
+});
+Console.WriteLine(string.Join(", ", zones.Find(52.52, 13.405)));
+```
+
+```text
+nearby, district
+```
 
 ### How `ZoneIndex` works
 
-1. **Define each zone as a `GeoPolygon`.** Pass the outer ring as `GeoPoint(latitude, longitude)` values. Add the same key more than once for a zone with several parts.
+1. **Define each zone as a `GeoPolygon` or `GeoCircle`.** Pass polygon vertices or a circle center as `GeoPoint(latitude, longitude)` values. Add the same key more than once for a zone with several parts.
 2. **Build one `ZoneIndex<TKey>`.** Pass your `(key, polygon)` pairs to the constructor. The index is immutable and thread-safe, so share one instance across requests.
 3. **Query points with `Find` or `Contains`.** Call `Find(lat, lng)` to get every matching key in input order. Call `Contains(lat, lng)` when you only need `true` or `false`.
 
@@ -577,7 +601,7 @@ public class PolygonHasher
 ```cs
 public readonly record struct GeoPoint(double Latitude, double Longitude);
 
-public sealed class GeoPolygon                                               // immutable, always valid
+public sealed class GeoPolygon : GeoShape                                    // immutable, always valid
 {
     public static GeoPolygon Empty { get; }
 
@@ -589,7 +613,7 @@ public sealed class GeoPolygon                                               // 
     public IReadOnlyList<IReadOnlyList<GeoPoint>> Holes { get; }             // each closed
     public bool IsEmpty { get; }
 
-    public bool Contains(double latitude, double longitude);                 // exact, borders included, date-line & pole aware
+    public override bool Contains(double latitude, double longitude);        // exact, borders included, date-line & pole aware
 }
 ```
 
@@ -608,14 +632,49 @@ public sealed class GeoPolygon                                               // 
 | `GeoPolygon.Contains`: `latitude` outside `[-90, 90]` | Returns `false` |
 | `GeoPolygon.Contains`: `longitude` outside `[-180, 180)` | Wrapped |
 
+### `GeoShape` and `GeoCircle`
+
+```cs
+public abstract class GeoShape                                              // only library-defined shapes
+{
+    public abstract bool Contains(double latitude, double longitude);
+}
+
+public sealed class GeoCircle : GeoShape                                    // immutable, thread-safe
+{
+    public GeoCircle(GeoPoint center, double radiusMeters);
+    public GeoPoint Center { get; }                                         // longitude normalized to [-180, 180)
+    public double RadiusMeters { get; }
+    public override bool Contains(double latitude, double longitude);
+}
+```
+
+`GeoPolygon` also derives from `GeoShape`; its containment behavior is unchanged.
+Circle containment compares the haversine term to a precomputed squared sine threshold, without a square root or inverse sine
+per query. This is a spherical test, not an ellipsoidal one. Boundaries are included subject to floating-point rounding; results
+within rounding distance of the boundary can differ from `RadiusHasher.GetDistanceMeters(...) <= radiusMeters`.
+
+| Condition | Behavior / Exception |
+|---|---|
+| `center`: latitude outside `[-90, 90]`, or either coordinate not finite | Throws `ArgumentOutOfRangeException` (`center`) |
+| `radiusMeters` negative or not finite | Throws `ArgumentOutOfRangeException` (`radiusMeters`) |
+| Center longitude outside `[-180, 180)` | Wrapped |
+| Radius zero | Matches only the center, including equivalent longitudes; at a pole, any longitude matches |
+| Radius at least `Math.PI * RadiusHasher.EarthRadiusMeters` | Contains every valid geographic point |
+| `Contains`: coordinates not finite | Throws `ArgumentOutOfRangeException` (`latitude` / `longitude`) |
+| `Contains`: latitude outside `[-90, 90]` | Returns `false` |
+| `Contains`: longitude outside `[-180, 180)` | Wrapped |
+
 ### `ZoneIndex<TKey>`
 
 ```cs
 public sealed class ZoneIndex<TKey> where TKey : notnull                     // immutable, in memory
 {
     public ZoneIndex(IEnumerable<(TKey key, GeoPolygon polygon)> zones);
+    public ZoneIndex(IEnumerable<(TKey key, GeoCircle circle)> zones);
+    public ZoneIndex(IEnumerable<(TKey key, GeoShape shape)> zones);         // mixed circles and polygons
 
-    public int Count { get; }                                                // total polygons, not distinct keys
+    public int Count { get; }                                                // total shapes, not distinct keys
     public IReadOnlyList<TKey> Find(double latitude, double longitude);      // exact; input order; deduplicated keys
     public bool Contains(double latitude, double longitude);                 // faster than Find when you only need a bool
 }
@@ -624,10 +683,14 @@ public sealed class ZoneIndex<TKey> where TKey : notnull                     // 
 | Condition | Behavior / Exception |
 |---|---|
 | `new ZoneIndex`: `zones` is `null` | Throws `ArgumentNullException` |
-| `new ZoneIndex`: any `key` or `polygon` is `null` | Throws `ArgumentException` |
+| `new ZoneIndex`: any `key` or shape is `null` | Throws `ArgumentException` |
 | Empty polygon in `zones` | Included in `Count`, never matches |
 | Duplicate `key` (multi-part zones) | Allowed; `Find` returns the key once, at the position of the first matching part |
 | `Find` / `Contains`: coordinates | Same rules as `GeoPolygon.Contains` (`NaN`/infinity throws `ArgumentOutOfRangeException`; lat outside `±90` returns empty/`false`; lng wrapped) |
+
+The index returns the same matches as calling each shape's `Contains`. Circle bounding boxes are rounded outward to avoid
+losing hits at spherical extrema, including the date line and poles. The overloads mean a literal `null` constructor argument
+needs an explicit collection type to select an overload.
 
 ### `GeohashCompressor`
 

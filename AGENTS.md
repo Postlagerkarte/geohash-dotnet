@@ -9,7 +9,7 @@ If a document and `src/` disagree, `src/` is right.
 
 | Path | Content |
 |---|---|
-| `src/` | The library: `Geohasher`, `RadiusHasher`, `PolygonHasher`, `GeoPolygon`, `ZoneIndex`, `GeohashCompressor`, `BoundingBox`, `Precision`, enums |
+| `src/` | The library: `Geohasher`, `RadiusHasher`, `PolygonHasher`, `GeoShape`, `GeoPolygon`, `GeoCircle`, `ZoneIndex`, `GeohashCompressor`, `BoundingBox`, `Precision`, enums |
 | `src/PolygonPlane.cs` | Lays out the rings of a `GeoPolygon` with continuous longitudes; date line, poles, copies of holes |
 | `src/PolygonTopology.cs` | Validity check for `GeoPolygon` and the exact orientation test |
 | `src/Geohash.csproj` | Package metadata and version. Packs `README.md`, `icon.png`, `SKILL.md`, `references/api.md` and `scripts/check-search.cs`; a new skill file needs its own line there |
@@ -17,7 +17,7 @@ If a document and `src/` disagree, `src/` is right.
 | `skills/geohash-dotnet/references/api.md` | Human-first guide and complete API reference for users of the package: walkthroughs, pitfalls, signatures, and exceptions. Shipped next to `SKILL.md` |
 | `skills/geohash-dotnet/scripts/check-search.cs` | Compares any nearby search or zone check with a scan over all places. Must stay one file without a package, and compile with C# 12 on .NET 8 without implicit usings. Not part of the build: run it after an edit, also with a correct and a wrong implementation |
 | `docs/` | Images for the README, articles (`nearby-search-misses-results.md`, `exact-polygons-dateline-poles.md`), `zones-from-geojson.md` (GeoJSON recipe linked from the README), and `upgrading-to-4.md`: what changed for users of each older version. Not in the package |
-| `tests/` | xUnit, `net8.0;net9.0` (467 tests on each target). `TypicalUsageTests.cs` compares whole use cases with brute-force answers. NTS is the reference for `GeoPolygon`; older polygon tests convert NTS polygons with `NetTopologySuiteTestExtensions` |
+| `tests/` | xUnit, `net8.0;net9.0` (482 tests on each target). `TypicalUsageTests.cs` compares whole use cases with brute-force answers. NTS is the reference for `GeoPolygon`; older polygon tests convert NTS polygons with `NetTopologySuiteTestExtensions` |
 | `benchmarks/` | BenchmarkDotNet v0.14.0 suite (`net9.0`, `[MemoryDiagnoser]`) comparing `ZoneIndex` with NetTopologySuite `STRtree` + `PreparedGeometry` and naive loops, plus primitives and coverings |
 | `site/` | Static page for GitHub Pages: one HTML file, no build. The package page of 4.0.0 links to its root and to `llms.txt`, so both addresses must keep working |
 | `.github/workflows/ci.yml` | GitHub Actions CI: builds, runs tests (`net8.0` and `net9.0`), and packs the NuGet package on pushes and pull requests |
@@ -62,8 +62,11 @@ Running the tests on all target frameworks needs the .NET 8 and .NET 9 runtimes 
   cells. `PolygonAroundPoleTests` compares with the form that has an edge along the pole.
 - `GeoPolygon.Contains` goes over blocks of up to 16 edges. It may leave out a block only if the test of a single edge leaves out each edge
   in it. The values of a block include the vertex before its first one.
-- `ZoneIndex` must return exactly the zones for which `GeoPolygon.Contains` is true, in input order. Its box test compares the same rounded
-  longitudes (x, x - 360, x + 360), so it needs no margin. `ZoneIndexTests` compares with a loop, `GeoPolygonTests` with NTS.
+- `ZoneIndex` must return exactly the zones for which `GeoShape.Contains` is true, in input order. Its box test compares the same rounded
+  longitudes (x, x - 360, x + 360). Polygon bounds need no margin; circle bounds are padded outward for spherical extrema.
+  `ZoneIndexTests` compares with a loop, `GeoPolygonTests` with NTS, and `GeoCircleTests` with spherical distance.
+- `GeoCircle` uses `RadiusHasher.EarthRadiusMeters` and a precomputed haversine threshold, with no sqrt/asin per query.
+  Radius zero matches only the center (any longitude at a pole); radius at least half the circumference matches the whole Earth.
 - `PolygonTopology`: decide with the exact `Orientation`, never with a rounded area or distance. It must agree with NTS `IsValid`. It skips
   edge pairs only in a part of a ring that never turns back (`IsSimplePath`).
 - Long loops check the cancellation token, also while filling an edge-free block.

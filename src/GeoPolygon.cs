@@ -20,7 +20,7 @@ namespace Geohash
     /// (and the bundled <c>skills/geohash-dotnet/SKILL.md</c>).
     /// </para>
     /// </remarks>
-    public sealed class GeoPolygon
+    public sealed class GeoPolygon : GeoShape
     {
         /// <summary>A polygon without any points.</summary>
         public static GeoPolygon Empty { get; } = new GeoPolygon(Array.Empty<GeoPoint>());
@@ -101,11 +101,14 @@ namespace Geohash
         /// <summary>True if the polygon has no points.</summary>
         public bool IsEmpty => X.Length == 0;
 
+        internal override BoundingBox Bounds => new BoundingBox(MinY, MinX, MaxY, MaxX);
+        internal override bool IsEmptyShape => IsEmpty;
+
         /// <summary>Exact test if a point is in the polygon. Points on a border, also of a hole, are included.</summary>
         /// <param name="latitude">Outside ±90 the result is false.</param>
         /// <param name="longitude">Outside ±180 the value is wrapped.</param>
         /// <exception cref="ArgumentOutOfRangeException">A value is not finite.</exception>
-        public bool Contains(double latitude, double longitude)
+        public override bool Contains(double latitude, double longitude)
         {
             if (!GeographicMath.IsFinite(latitude))
                 throw new ArgumentOutOfRangeException(nameof(latitude), latitude, "Latitude must be finite.");
