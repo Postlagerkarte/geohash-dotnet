@@ -10,7 +10,7 @@
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <ContinuousIntegrationBuild Condition="'$(CI)' == 'true' or '$(GITHUB_ACTIONS)' == 'true' or '$(TF_BUILD)' == 'true'">true</ContinuousIntegrationBuild>
     <PackageId>geohash-dotnet</PackageId>
-    <Version>4.0.0</Version>
+    <Version>4.1.0</Version>
     <Authors>Hans-Juergen Pavelka</Authors>
     <Company>Hans-Juergen Pavelka</Company>
     <Description>Find what is nearby, or which delivery zone contains a point, in .NET without a spatial database. Geohash encode and decode, radius search, polygon coverage, compression, and an exact in-memory point in polygon index for geofencing. No dependencies.</Description>
@@ -23,7 +23,8 @@
     <PackageIcon>icon.png</PackageIcon>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>geohash;geofence;geofencing;geospatial;geo;spatial;gis;location;nearby;proximity;radius-search;polygon;point-in-polygon;delivery-zone;store-locator;spatial-index;haversine;distance;antimeridian;geojson;dotnet;csharp</PackageTags>
-    <PackageReleaseNotes>Version 4 has breaking changes. Geohashes and neighbors are the same as in 2.3.0 and 3.0.0.
+    <PackageReleaseNotes>Version 4.1 adds GeoCircle and mixed circle/polygon ZoneIndex lookup using GeoShape.
+Version 4 has breaking changes. Geohashes and neighbors are the same as in 2.3.0 and 3.0.0.
 - New: ZoneIndex finds the zones that contain a point, in memory.
 - New: GeoPolygon. Polygons work across the date line and around the poles, also with holes.
 - Breaking: NetTopologySuite is no longer a dependency. PolygonHasher now takes GeoPolygon instead of a NetTopologySuite Polygon.

@@ -6,7 +6,7 @@
 
 **Nearby search, polygon queries, and in-memory geofencing for .NET.** Zero dependencies, no spatial database required.
 
-Cover circles and polygons with geohashes so any database can query locations through a plain string index, or load your own polygons into memory to check which delivery zones, neighborhoods, or countries contain a GPS point in under a microsecond. Works with holes, overlapping zones, the date line, and the poles out of the box.
+Cover circles and polygons with geohashes so any database can query locations through a plain string index, or load your own circles and polygons into memory to check which delivery zones, neighborhoods, or countries contain a GPS point in under a microsecond. Works with holes, overlapping zones, the date line, and the poles out of the box.
 
 ```bash
 dotnet add package geohash-dotnet
@@ -56,12 +56,15 @@ var outside  = deliveryZones.Find(52.3906, 13.0645); // [] (not deliverable)
 
 Keys can be any non-null type (`int`, `Guid`, or your own record). Loading polygons from GeoJSON? See the short [`System.Text.Json` loader](https://github.com/postlagerkarte/geohash-dotnet/blob/master/docs/zones-from-geojson.md).
 
+For radius-based zones, use `GeoCircle(GeoPoint center, double radiusMeters)` instead of approximating a circle with polygon vertices.
+`ZoneIndex<TKey>` accepts circles alone or mixed `(key, GeoShape)` pairs. Circles use spherical distances; polygon edges remain straight in latitude/longitude degrees.
+
 **Performance:** Across 10,000 European polygons (30–300 vertices, .NET 9), `ZoneIndex.Find` averages **0.86 µs** (14 B allocated) — vs. **2.9 µs** (564 B) for NetTopologySuite `STRtree` + `PreparedGeometry` and **136 µs** for a plain loop ([benchmarks](https://github.com/postlagerkarte/geohash-dotnet/blob/master/benchmarks/README.md)).
 
 ## Common use cases
 
 - **Find stores or drivers within a radius** (`Geohasher`, `RadiusHasher`) — Index a geohash column in any database, query the cells touching the search circle (`WHERE Geohash IN (...)`), and filter by exact distance. [Guide](https://github.com/postlagerkarte/geohash-dotnet/blob/master/skills/geohash-dotnet/references/api.md#guide-1-nearby-search)
-- **Check which delivery zone, neighborhood, or country a point is in** (`ZoneIndex<TKey>`, `GeoPolygon`) — Exact in-memory lookup in under a microsecond, with overlapping zones, holes, and multi-part shapes (or `polygon.Contains` for a single area). [Guide](https://github.com/postlagerkarte/geohash-dotnet/blob/master/skills/geohash-dotnet/references/api.md#guide-2-geofencing-and-region-lookup-zoneindex)
+- **Check which delivery zone, neighborhood, or country a point is in** (`ZoneIndex<TKey>`, `GeoPolygon`, `GeoCircle`) — In-memory lookup with overlapping zones, holes, radius-based zones, and multi-part shapes (or `shape.Contains` for a single area). [Guide](https://github.com/postlagerkarte/geohash-dotnet/blob/master/skills/geohash-dotnet/references/api.md#guide-2-geofencing-and-region-lookup-zoneindex)
 - **Find listings inside a district or drawn map area** (`PolygonHasher`, `GeoPolygon`) — Cover the shape with geohash cells, query your database index, and confirm edge points with `polygon.Contains`. [Guide](https://github.com/postlagerkarte/geohash-dotnet/blob/master/skills/geohash-dotnet/references/api.md#guide-3-search-database-rows-inside-a-polygon)
 - **Encode, decode, or compress geohashes** (`Geohasher`, `GeohashCompressor`) — Work directly with hashes, bounding boxes, and neighbors, or merge large coverings into shorter prefixes for compact storage. [Geohashes](https://github.com/postlagerkarte/geohash-dotnet/blob/master/skills/geohash-dotnet/references/api.md#guide-5-work-directly-with-geohashes-and-bounding-boxes) · [Compression](https://github.com/postlagerkarte/geohash-dotnet/blob/master/skills/geohash-dotnet/references/api.md#guide-4-compress-and-query-large-coverings)
 
@@ -81,7 +84,7 @@ A common shortcut checks your cell plus its 8 neighbors. On a 5 km search in Ber
 
 - **Argument order is `(latitude, longitude)`**, as in Google Maps and Leaflet. GeoJSON, WKT, and NetTopologySuite put longitude first, so swap when you convert.
 - **Version 4 has no NetTopologySuite dependency:** polygons use `GeoPolygon` ([upgrading from v1–v3](https://github.com/postlagerkarte/geohash-dotnet/blob/master/docs/upgrading-to-4.md)).
-- **Thread-safe & stateless:** share `Geohasher`, `RadiusHasher`, `PolygonHasher`, `GeohashCompressor`, `GeoPolygon`, and `ZoneIndex<TKey>` as singletons.
+- **Thread-safe & stateless:** share `Geohasher`, `RadiusHasher`, `PolygonHasher`, `GeohashCompressor`, `GeoPolygon`, `GeoCircle`, and `ZoneIndex<TKey>` as singletons.
 - **Already using a spatial database?** Prefer PostGIS, SQL Server `geography`, MongoDB `2dsphere`, or Redis GEO for database queries; `ZoneIndex<TKey>` still complements them for in-memory geofencing.
 - **Runtime:** targets `netstandard2.1` and `net8.0` (.NET Core 3.0+ and .NET 8+, not .NET Framework). Trim and AOT compatible on .NET 8+, no `unsafe` code, no async methods, no built-in GeoJSON/WKT parser.
 

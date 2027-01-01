@@ -157,7 +157,7 @@ namespace Geohash.Tests
         [Fact]
         public void InvalidInput_Throws()
         {
-            Assert.Equal("zones", Assert.Throws<ArgumentNullException>(() => new ZoneIndex<int>(null!)).ParamName);
+            Assert.Equal("zones", Assert.Throws<ArgumentNullException>(() => new ZoneIndex<int>((IEnumerable<(int, GeoPolygon)>)null!)).ParamName);
             Assert.Equal("zones", Assert.Throws<ArgumentException>(
                 () => new ZoneIndex<int>(new[] { (1, Box(0, 0, 1, 1)), (2, null!) })).ParamName);
             Assert.Equal("zones", Assert.Throws<ArgumentException>(

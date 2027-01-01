@@ -4,12 +4,12 @@ using System.Collections.Generic;
 
 namespace Geohash
 {
-    /// <summary>Finds the polygons that contain a point, without a test of every polygon.</summary>
+    /// <summary>Finds the zone shapes that contain a point, without a test of every shape.</summary>
     /// <typeparam name="TKey">What identifies a zone, for example a name or a database id.</typeparam>
     /// <remarks>
     /// <para>
     /// Coordinates are in <c>(latitude, longitude)</c> order. The result is always the same as with
-    /// <see cref="GeoPolygon.Contains"/> for each polygon: borders are included, and zones can have holes, cross the
+    /// <see cref="GeoShape.Contains"/> for each shape: borders are included, and zones can have holes, cross the
     /// date line or go around a pole. For a zone with several parts, add the same key once per part. Instances are
     /// immutable and thread-safe.
     /// </para>
@@ -29,26 +29,50 @@ namespace Geohash
         /// <param name="zones">Keys and polygons. Empty polygons are allowed and never match.</param>
         /// <exception cref="ArgumentNullException"><paramref name="zones"/> is null.</exception>
         /// <exception cref="ArgumentException">A key or a polygon is null.</exception>
-        public ZoneIndex(IEnumerable<(TKey key, GeoPolygon polygon)> zones)
+        public ZoneIndex(IEnumerable<(TKey key, GeoPolygon polygon)> zones) : this(AsShapes(zones)) { }
+
+        /// <summary>Creates an index of circles. Later changes to the collection have no effect.</summary>
+        /// <param name="zones">Keys and circles.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="zones"/> is null.</exception>
+        /// <exception cref="ArgumentException">A key or circle is null.</exception>
+        public ZoneIndex(IEnumerable<(TKey key, GeoCircle circle)> zones) : this(AsShapes(zones)) { }
+
+        /// <summary>Creates an index of polygons and circles. Later changes to the collection have no effect.</summary>
+        /// <param name="zones">Keys and shapes. Empty polygons never match.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="zones"/> is null.</exception>
+        /// <exception cref="ArgumentException">A key or shape is null.</exception>
+        public ZoneIndex(IEnumerable<(TKey key, GeoShape shape)> zones)
         {
             if (zones == null) throw new ArgumentNullException(nameof(zones));
 
             var keys = new List<TKey>();
-            var polygons = new List<GeoPolygon>();
-            foreach (var (key, polygon) in zones)
+            var shapes = new List<GeoShape>();
+            foreach (var (key, shape) in zones)
             {
                 if (key == null) throw new ArgumentException("A key must not be null.", nameof(zones));
-                if (polygon == null) throw new ArgumentException("A polygon must not be null.", nameof(zones));
+                if (shape == null) throw new ArgumentException("A shape must not be null.", nameof(zones));
                 keys.Add(key);
-                polygons.Add(polygon);
+                shapes.Add(shape);
             }
 
             _keys = keys.ToArray();
             _firstPart = FindFirstParts(_keys);
-            _tree = new ZoneTree(polygons.ToArray());
+            _tree = new ZoneTree(shapes.ToArray());
         }
 
-        /// <summary>Number of polygons in the index. Empty polygons and all parts of a zone count.</summary>
+        private static IEnumerable<(TKey key, GeoShape shape)> AsShapes<TShape>(IEnumerable<(TKey key, TShape shape)> zones)
+            where TShape : GeoShape
+        {
+            if (zones == null) throw new ArgumentNullException(nameof(zones));
+            return Enumerate();
+
+            IEnumerable<(TKey key, GeoShape shape)> Enumerate()
+            {
+                foreach (var (key, shape) in zones) yield return (key, shape);
+            }
+        }
+
+        /// <summary>Number of shapes in the index. Empty polygons and all parts of a zone count.</summary>
         public int Count => _keys.Length;
 
         /// <summary>Returns the keys of all zones that contain a point. Points on a border are included.</summary>
@@ -101,7 +125,7 @@ namespace Geohash
             return _tree.FindNext(ref position, latitude, longitude) >= 0;
         }
 
-        // Returns the longitude that GeoPolygon.Contains uses.
+        // Returns a longitude suitable for the tree's three equivalent-longitude tests.
         private static double CheckPoint(double latitude, double longitude)
         {
             if (!GeographicMath.IsFinite(latitude))
@@ -151,11 +175,11 @@ namespace Geohash
         }
     }
 
-    /// <summary>A static tree over the bounding boxes of polygons.</summary>
+    /// <summary>A static tree over the bounding boxes of zone shapes.</summary>
     /// <remarks>
     /// The nodes are in depth-first order, and each one knows where the nodes below it end. A search is one loop that goes
-    /// to the next node or jumps to that end. The box test compares the same values as <see cref="GeoPolygon.Contains"/>,
-    /// so it needs no margin for rounding.
+    /// to the next node or jumps to that end. Polygon bounds use the same coordinates as their containment test;
+    /// circle bounds include outward padding for rounding at spherical extrema.
     /// </remarks>
     internal sealed class ZoneTree
     {
@@ -168,23 +192,23 @@ namespace Geohash
             internal int Zone; // -1 if the node is a group
         }
 
-        private readonly GeoPolygon[] _polygons;
+        private readonly GeoShape[] _shapes;
         private readonly Node[] _nodes;
 
-        internal ZoneTree(GeoPolygon[] polygons)
+        internal ZoneTree(GeoShape[] shapes)
         {
-            _polygons = polygons;
-            var zones = new List<int>(polygons.Length);
-            for (int i = 0; i < polygons.Length; i++)
-                if (!polygons[i].IsEmpty) zones.Add(i);
+            _shapes = shapes;
+            var zones = new List<int>(shapes.Length);
+            for (int i = 0; i < shapes.Length; i++)
+                if (!shapes[i].IsEmptyShape) zones.Add(i);
 
             var nodes = new List<Node>(zones.Count * 2);
             if (zones.Count > 0) AddGroup(nodes, zones.ToArray(), new double[zones.Count], 0, zones.Count);
             _nodes = nodes.ToArray();
         }
 
-        // Returns the next polygon that contains the point, or -1. The first call starts at position 0. The order is not
-        // the order of the polygons. The longitude must be from -180 to 180.
+        // Returns the next shape that contains the point, or -1. The first call starts at position 0. The order is not
+        // the order of the shapes. The longitude must be from -180 to 180.
         internal int FindNext(ref int position, double latitude, double longitude)
         {
             double west = longitude - 360.0, east = longitude + 360.0;
@@ -198,7 +222,7 @@ namespace Geohash
                      (east >= node.MinX && east <= node.MaxX) || (west >= node.MinX && west <= node.MaxX)))
                 {
                     i++;
-                    if (node.Zone < 0 || !_polygons[node.Zone].Contains(latitude, longitude)) continue;
+                    if (node.Zone < 0 || !_shapes[node.Zone].Contains(latitude, longitude)) continue;
                     position = i;
                     return node.Zone;
                 }
@@ -223,12 +247,12 @@ namespace Geohash
             double minX = double.PositiveInfinity, minY = minX, maxX = double.NegativeInfinity, maxY = maxX;
             for (int i = from; i < to; i++)
             {
-                GeoPolygon polygon = _polygons[zones[i]];
-                group.MinX = Math.Min(group.MinX, polygon.MinX);
-                group.MinY = Math.Min(group.MinY, polygon.MinY);
-                group.MaxX = Math.Max(group.MaxX, polygon.MaxX);
-                group.MaxY = Math.Max(group.MaxY, polygon.MaxY);
-                double x = polygon.MinX + polygon.MaxX, y = polygon.MinY + polygon.MaxY;
+                BoundingBox box = _shapes[zones[i]].Bounds;
+                group.MinX = Math.Min(group.MinX, box.MinLng);
+                group.MinY = Math.Min(group.MinY, box.MinLat);
+                group.MaxX = Math.Max(group.MaxX, box.MaxLng);
+                group.MaxY = Math.Max(group.MaxY, box.MaxLat);
+                double x = box.MinLng + box.MaxLng, y = box.MinLat + box.MaxLat;
                 minX = Math.Min(minX, x);
                 minY = Math.Min(minY, y);
                 maxX = Math.Max(maxX, x);
@@ -240,10 +264,10 @@ namespace Geohash
             {
                 for (int i = from; i < to; i++)
                 {
-                    GeoPolygon polygon = _polygons[zones[i]];
+                    BoundingBox box = _shapes[zones[i]].Bounds;
                     nodes.Add(new Node
                     {
-                        MinX = polygon.MinX, MinY = polygon.MinY, MaxX = polygon.MaxX, MaxY = polygon.MaxY,
+                        MinX = box.MinLng, MinY = box.MinLat, MaxX = box.MaxLng, MaxY = box.MaxLat,
                         End = nodes.Count + 1, Zone = zones[i],
                     });
                 }
@@ -253,8 +277,8 @@ namespace Geohash
                 bool splitX = maxX - minX > maxY - minY;
                 for (int i = from; i < to; i++)
                 {
-                    GeoPolygon polygon = _polygons[zones[i]];
-                    centers[i] = splitX ? polygon.MinX + polygon.MaxX : polygon.MinY + polygon.MaxY;
+                    BoundingBox box = _shapes[zones[i]].Bounds;
+                    centers[i] = splitX ? box.MinLng + box.MaxLng : box.MinLat + box.MaxLat;
                 }
 
                 Array.Sort(centers, zones, from, to - from);
