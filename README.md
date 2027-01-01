@@ -83,7 +83,7 @@ A common shortcut checks your cell plus its 8 neighbors. On a 5 km search in Ber
 - **Version 4 has no NetTopologySuite dependency:** polygons use `GeoPolygon` ([upgrading from v1–v3](https://github.com/postlagerkarte/geohash-dotnet/blob/master/docs/upgrading-to-4.md)).
 - **Thread-safe & stateless:** share `Geohasher`, `RadiusHasher`, `PolygonHasher`, `GeohashCompressor`, `GeoPolygon`, and `ZoneIndex<TKey>` as singletons.
 - **Already using a spatial database?** Prefer PostGIS, SQL Server `geography`, MongoDB `2dsphere`, or Redis GEO for database queries; `ZoneIndex<TKey>` still complements them for in-memory geofencing.
-- **Runtime:** targets `netstandard2.1` and `net8.0` (.NET Core 3.0+ and .NET 8+, not .NET Framework). Trim and AOT compatible on .NET 8+, no `unsafe` code, no async methods, no built-in GeoJSON/WKT parser.
+- **Runtime:** targets `netstandard2.1`, `net8.0`, `net9.0`, `net10.0`, and `net11.0` (.NET Core 3.0+ and .NET 5+, not .NET Framework). Trim and AOT compatible on .NET 8+, no `unsafe` code, no async methods, no built-in GeoJSON/WKT parser.
 
 ## Docs & links
 
