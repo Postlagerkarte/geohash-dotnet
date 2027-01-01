@@ -17,10 +17,10 @@ If a document and `src/` disagree, `src/` is right.
 | `skills/geohash-dotnet/references/api.md` | Human-first guide and complete API reference for users of the package: walkthroughs, pitfalls, signatures, and exceptions. Shipped next to `SKILL.md` |
 | `skills/geohash-dotnet/scripts/check-search.cs` | Compares any nearby search or zone check with a scan over all places. Must stay one file without a package, and compile with C# 12 on .NET 8 without implicit usings. Not part of the build: run it after an edit, also with a correct and a wrong implementation |
 | `docs/` | Images for the README, articles (`nearby-search-misses-results.md`, `exact-polygons-dateline-poles.md`), `zones-from-geojson.md` (GeoJSON recipe linked from the README), and `upgrading-to-4.md`: what changed for users of each older version. Not in the package |
-| `tests/` | xUnit, `net8.0;net9.0` (467 tests on each target). `TypicalUsageTests.cs` compares whole use cases with brute-force answers. NTS is the reference for `GeoPolygon`; older polygon tests convert NTS polygons with `NetTopologySuiteTestExtensions` |
+| `tests/` | xUnit, `net8.0;net9.0;net10.0;net11.0`. `TypicalUsageTests.cs` compares whole use cases with brute-force answers. NTS is the reference for `GeoPolygon`; older polygon tests convert NTS polygons with `NetTopologySuiteTestExtensions` |
 | `benchmarks/` | BenchmarkDotNet v0.14.0 suite (`net9.0`, `[MemoryDiagnoser]`) comparing `ZoneIndex` with NetTopologySuite `STRtree` + `PreparedGeometry` and naive loops, plus primitives and coverings |
 | `site/` | Static page for GitHub Pages: one HTML file, no build. The package page of 4.0.0 links to its root and to `llms.txt`, so both addresses must keep working |
-| `.github/workflows/ci.yml` | GitHub Actions CI: builds, runs tests (`net8.0` and `net9.0`), and packs the NuGet package on pushes and pull requests |
+| `.github/workflows/ci.yml` | GitHub Actions CI: builds, runs tests on all four target frameworks, and packs the NuGet package on pushes and pull requests |
 | `.github/workflows/pages.yml` | Deploys `site/` and publishes `llms.txt` (`SKILL.md`) / `llms-full.txt` (`api.md`) on a push to `master` that touches `site/` or `skills/` |
 | `azure-pipelines.yml` | Azure Pipelines: builds the solution and runs the tests on `master` and on pull requests |
 | `SECURITY.md` | Security and vulnerability reporting policy |
@@ -36,7 +36,7 @@ dotnet pack src/Geohash.csproj -c Release
 dotnet run -c Release --project benchmarks -- --filter "*" --job short
 ```
 
-Running the tests on all target frameworks needs the .NET 8 and .NET 9 runtimes (or pass `-f net8.0` / `-f net9.0`). The solution builds with the .NET 9 SDK.
+Running the tests on all target frameworks needs the .NET 8, 9, 10 and 11 runtimes (or pass `-f` to select one). The solution builds with the .NET 11 SDK.
 
 ## Invariants
 
@@ -81,8 +81,8 @@ Running the tests on all target frameworks needs the .NET 8 and .NET 9 runtimes 
 
 ## Working rules
 
-- `src/` multi-targets `netstandard2.1;net8.0`: it must still compile for `netstandard2.1` (no newer runtime APIs without `#if`).
-  `Nullable` is on, `AllowUnsafeBlocks` is off (no `unsafe` code), and `IsTrimmable` + `IsAotCompatible` are enabled on `net8.0`.
+- `src/` multi-targets `netstandard2.1;net8.0;net9.0;net10.0;net11.0`: it must still compile for `netstandard2.1` (no newer runtime APIs without `#if`).
+  `Nullable` is on, `AllowUnsafeBlocks` is off (no `unsafe` code), and `IsTrimmable` + `IsAotCompatible` are enabled on the .NET 8 and later targets.
 - Do not weaken a test to make a change pass. Compare results with brute force or geometry, not with stored output of the new code.
 - For a performance change, first show that the result sets are identical, then measure time and allocation before and after.
 - Public API change: update the XML comments, `api.md`, `SKILL.md`, `README.md`, and the version. A change of behavior, limits or exceptions belongs in `api.md` too. Update this file if the layout or an invariant changes.
